@@ -1,0 +1,7 @@
+{
+  "name": "offerServer",
+  "dependencies": {},
+  "extensions": {
+    "uni-cloud-jql": {}
+  }
+}

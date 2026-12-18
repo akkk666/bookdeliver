@@ -1,0 +1,22 @@
+// 文档教程: https://uniapp.dcloud.net.cn/uniCloud/schema
+{
+  "bsonType": "object",
+  "required": ["sender_id", "receiver_id", "offer_id", "content", "is_read", "create_date"],
+  "permission": {
+    "read": true,
+    "create": true,
+    "update": true,
+    "delete": true
+  },
+  "properties": {
+    "sender_id": { "bsonType": "string", "index": true },
+    "receiver_id": { "bsonType": "string", "index": true },
+    "sender_name": { "bsonType": "string" },
+    "receiver_name": { "bsonType": "string" },
+    "offer_id": { "bsonType": "string", "index": true },
+    "book_id": { "bsonType": "string", "index": true },
+    "content": { "bsonType": "string" },
+    "is_read": { "bsonType": "bool", "index": true },
+    "create_date": { "bsonType": "timestamp", "index": true }
+  }
+}

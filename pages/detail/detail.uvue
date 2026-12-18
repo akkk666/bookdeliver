@@ -1,0 +1,669 @@
+<template>
+  <view class="page" v-if="book">
+    <view class="book-hero">
+      <image
+        v-if="book.cover"
+        :src="book.cover"
+        mode="aspectFill"
+        class="hero-cover"
+        @click="previewCover(book.cover)"
+      />
+      <view v-else class="hero-cover hero-placeholder">
+        <text>书</text>
+      </view>
+
+      <view class="hero-info">
+        <view class="hero-title-row">
+          <text class="hero-title">{{ book.title }}</text>
+          <view class="fav-btn" :class="{ active: isFavorited }" @click.stop="toggleFavorite">
+            <text class="fav-icon">{{ isFavorited ? '★' : '☆' }}</text>
+          </view>
+        </view>
+        <text class="hero-meta">{{ book.author || '佚名' }} · {{ book.category || '其他' }}</text>
+        <view class="hero-price-row">
+          <text class="hero-price" v-if="book.min_price > 0">¥{{ book.min_price }}</text>
+          <text class="hero-price muted" v-else>暂无报价</text>
+          <text class="hero-price-note">当前最低价</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="section-head">
+      <view class="section-title">
+        <view class="title-bar"></view>
+        <text>卖家报价</text>
+      </view>
+      <text class="offer-count">{{ offers.length }} 个</text>
+    </view>
+
+    <view class="sort-bar">
+      <text
+        v-for="s in sorts"
+        :key="s.key"
+        class="sort-item"
+        :class="{ active: sortBy === s.key }"
+        @click="selectSort(s.key)"
+      >{{ s.label }}</text>
+    </view>
+
+    <view class="offer-list">
+      <view
+        v-for="offer in offers"
+        :key="offer._id"
+        class="offer-card"
+        @click="goOfferDetail(offer._id)"
+      >
+        <view class="offer-top">
+          <image
+            v-if="offer.cover"
+            :src="offer.cover"
+            mode="aspectFill"
+            class="offer-thumb"
+          />
+          <view v-else class="offer-thumb thumb-empty">
+            <text>书</text>
+          </view>
+
+          <view class="offer-main">
+            <user-avatar
+              :src="offer.sellerAvatarUrl"
+              :name="offer.seller_name"
+              :size="56"
+            />
+            <view class="seller-meta">
+              <text class="seller-name">{{ offer.seller_name }}</text>
+              <text class="offer-cond">{{ offer.condition || '成色未填' }}</text>
+            </view>
+          </view>
+
+          <text class="offer-price">¥{{ offer.price }}</text>
+        </view>
+
+        <text class="offer-desc">{{ offer.description || '卖家没有补充描述' }}</text>
+
+        <view class="offer-bottom">
+          <text class="offer-note">校园面交 · 价格可聊</text>
+          <view class="offer-actions">
+            <view class="cart-add-btn" @click.stop="addToCart(offer)">加入购物车</view>
+            <view class="want-btn" @click.stop="wantIt(offer)">想要这本</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="offers.length === 0" class="empty">
+      <text class="empty-title">还没有人报价</text>
+      <text class="empty-sub">过一会儿再来看看，或者自己先发布一本</text>
+    </view>
+
+    <view v-if="showPreview" class="preview-mask" @click="closePreview">
+      <image :src="previewUrl" mode="aspectFit" class="preview-window-img" @click.stop />
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      bookId: '',
+      book: null,
+      offers: [],
+      sortBy: 'price_asc',
+      sorts: [
+        { key: 'price_asc', label: '价格最低' },
+        { key: 'price_desc', label: '价格最高' }
+      ],
+      showPreview: false,
+      previewUrl: '',
+      isFavorited: false,
+      favBusy: false
+    };
+  },
+  onLoad(options) {
+    this.bookId = options.id || '';
+    this.loadDetail();
+    this.loadOffers();
+  },
+  onShow() {
+    this.loadFavoriteState();
+  },
+  methods: {
+    loadDetail() {
+      uniCloud.callFunction({
+        name: 'bookServer',
+        data: { action: 'detail', id: this.bookId },
+        success: async (res) => {
+          if (res.result.code === 0) {
+            const book = res.result.data;
+            if (book && book.cover) {
+              try {
+                const urlRes = await uniCloud.getTempFileURL({ fileList: [book.cover] });
+                if (urlRes.fileList && urlRes.fileList.length > 0 && urlRes.fileList[0].tempFileURL) {
+                  book.cover = urlRes.fileList[0].tempFileURL;
+                }
+              } catch (e) {
+                console.error('转换书籍封面失败', e);
+              }
+            }
+            this.book = book;
+          }
+        }
+      });
+    },
+    loadOffers() {
+      uniCloud.callFunction({
+        name: 'offerServer',
+        data: {
+          action: 'listByBook',
+          id: this.bookId,
+          data: { sortBy: this.sortBy }
+        },
+        success: async (res) => {
+          if (res.result.code !== 0) return;
+
+          const list = res.result.data;
+          list.forEach((o: any) => {
+            o.sellerAvatarUrl = '';
+          });
+
+          const fileIds: string[] = [];
+          for (const o of list) {
+            if (o.cover && fileIds.indexOf(o.cover) < 0) fileIds.push(o.cover);
+            if (o.seller_avatar && fileIds.indexOf(o.seller_avatar) < 0) fileIds.push(o.seller_avatar);
+          }
+          if (fileIds.length > 0) {
+            try {
+              const urlRes = await uniCloud.getTempFileURL({ fileList: fileIds });
+              const urlMap: any = {};
+              (urlRes.fileList || []).forEach((f: any) => {
+                if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL;
+              });
+              list.forEach((o: any) => {
+                if (o.cover && urlMap[o.cover]) o.cover = urlMap[o.cover];
+                if (o.seller_avatar && urlMap[o.seller_avatar]) {
+                  o.sellerAvatarUrl = urlMap[o.seller_avatar];
+                }
+              });
+            } catch (e) {
+              console.error('转换封面或头像失败：', e);
+            }
+          }
+
+          this.offers = list;
+        },
+        fail: (err) => {
+          console.error(err);
+        }
+      });
+    },
+    goOfferDetail(id: string) {
+      uni.navigateTo({ url: '/pages/offer-detail/offer-detail?id=' + id });
+    },
+    selectSort(sortBy) {
+      this.sortBy = sortBy;
+      this.loadOffers();
+    },
+    previewCover(url: string) {
+      if (!url) return;
+      this.previewUrl = url;
+      this.showPreview = true;
+    },
+    closePreview() {
+      this.showPreview = false;
+      this.previewUrl = '';
+    },
+    requireLogin(): boolean {
+      const userInfo = uni.getStorageSync('userInfo');
+      if (!userInfo) {
+        uni.showToast({ title: '请先登录', icon: 'none' });
+        setTimeout(() => {
+          uni.navigateTo({ url: '/pages/login/login' });
+        }, 800);
+        return false;
+      }
+      return true;
+    },
+    loadFavoriteState() {
+      const userInfo = uni.getStorageSync('userInfo');
+      if (!userInfo || !this.bookId) {
+        this.isFavorited = false;
+        return;
+      }
+      uniCloud.callFunction({
+        name: 'bookServer',
+        data: {
+          action: 'isFavorite',
+          data: { user_id: userInfo._id, book_id: this.bookId }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0 && res.result.data) {
+            this.isFavorited = res.result.data.favorited === true;
+          }
+        },
+        fail: (err) => {
+          this.isFavorited = false;
+        }
+      });
+    },
+    toggleFavorite() {
+      if (!this.requireLogin()) return;
+      if (this.favBusy) return;
+      this.favBusy = true;
+      const userInfo = uni.getStorageSync('userInfo');
+      uniCloud.callFunction({
+        name: 'bookServer',
+        data: {
+          action: 'toggleFavorite',
+          data: { user_id: userInfo._id, book_id: this.bookId }
+        },
+        success: (res) => {
+          this.favBusy = false;
+          if (res.result && res.result.code === 0 && res.result.data) {
+            this.isFavorited = res.result.data.favorited === true;
+            uni.showToast({
+              title: this.isFavorited ? '已收藏' : '已取消收藏',
+              icon: 'none'
+            });
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '操作失败',
+              icon: 'none'
+            });
+          }
+        },
+        fail: (err) => {
+          this.favBusy = false;
+          console.error('收藏操作失败', err);
+          uni.showToast({ title: '操作失败', icon: 'none' });
+        }
+      });
+    },
+    addToCart(offer: any) {
+      if (!this.requireLogin()) return;
+      if (!offer || !offer._id) return;
+      const userInfo = uni.getStorageSync('userInfo');
+      if (offer.seller_id === userInfo._id) {
+        uni.showToast({ title: '不能购买自己的报价', icon: 'none' });
+        return;
+      }
+      uniCloud.callFunction({
+        name: 'cartServer',
+        data: {
+          action: 'add',
+          data: { user_id: userInfo._id, offer_id: offer._id }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0) {
+            uni.showToast({ title: res.result.msg || '已加入购物车', icon: 'none' });
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '加入购物车失败',
+              icon: 'none'
+            });
+          }
+        },
+        fail: (err) => {
+          console.error('加入购物车失败', err);
+          uni.showToast({ title: '加入购物车失败', icon: 'none' });
+        }
+      });
+    },
+    wantIt(offer) {
+      const userInfo = uni.getStorageSync('userInfo');
+      if (!userInfo) {
+        uni.showToast({ title: '请先登录', icon: 'none' });
+        setTimeout(() => {
+          uni.navigateTo({ url: '/pages/login/login' });
+        }, 800);
+        return;
+      }
+
+      uni.showModal({
+        title: '确认下单',
+        content: '确定要买 ' + offer.seller_name + ' 的这本书吗？￥' + offer.price,
+        success: (res) => {
+          if (res.confirm) {
+            uniCloud.callFunction({
+              name: 'orderServer',
+              data: {
+                action: 'create',
+                data: { offer_id: offer._id, buyer_id: userInfo._id }
+              },
+              success: (res) => {
+                if (res.result.code === 0) {
+                  uni.showToast({ title: '下单成功，请及时支付', icon: 'none' });
+                  setTimeout(() => {
+                    uni.navigateTo({ url: '/pages/orders/orders' });
+                  }, 800);
+                } else {
+                  uni.showToast({ title: res.result.msg, icon: 'none' });
+                }
+              }
+            });
+          }
+        }
+      });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 28rpx 28rpx 60rpx;
+  background: #F7F4EE;
+}
+
+.book-hero {
+  display: flex;
+  flex-direction: row;
+  padding: 26rpx;
+  background: #FFFFFF;
+  border-radius: 28rpx;
+  box-shadow: 0 14rpx 34rpx rgba(54, 45, 35, 0.06);
+}
+
+.hero-cover {
+  width: 180rpx;
+  height: 240rpx;
+  border-radius: 18rpx;
+  margin-right: 26rpx;
+  flex-shrink: 0;
+  background: #EFE9DE;
+}
+
+.hero-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #B7AB99;
+  font-size: 52rpx;
+  font-weight: 700;
+}
+
+.hero-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.hero-title-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.hero-title {
+  flex: 1;
+  color: #1F2A24;
+  font-size: 36rpx;
+  font-weight: 700;
+  line-height: 48rpx;
+}
+
+.fav-btn {
+  width: 62rpx;
+  height: 62rpx;
+  line-height: 56rpx;
+  margin-left: 14rpx;
+  flex-shrink: 0;
+  text-align: center;
+  border-radius: 50%;
+  background: #F8F3EA;
+  color: #B7AB99;
+}
+
+.fav-btn.active {
+  background: #FFF2D9;
+  color: #D9A441;
+}
+
+.fav-icon {
+  font-size: 38rpx;
+}
+
+.hero-meta {
+  margin-top: 12rpx;
+  color: #8F8679;
+  font-size: 24rpx;
+}
+
+.hero-price-row {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+  margin-top: 24rpx;
+}
+
+.hero-price {
+  color: #D97745;
+  font-size: 42rpx;
+  font-weight: 700;
+}
+
+.hero-price.muted {
+  color: #A79C8C;
+  font-size: 30rpx;
+}
+
+.hero-price-note {
+  margin-left: 12rpx;
+  color: #A79C8C;
+  font-size: 21rpx;
+}
+
+.section-head {
+  margin-top: 34rpx;
+  padding: 0 4rpx 14rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.section-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  color: #1F2A24;
+  font-size: 31rpx;
+  font-weight: 700;
+}
+
+.title-bar {
+  width: 8rpx;
+  height: 30rpx;
+  margin-right: 14rpx;
+  border-radius: 8rpx;
+  background: #D97745;
+}
+
+.offer-count {
+  color: #9A9185;
+  font-size: 22rpx;
+}
+
+.sort-bar {
+  display: flex;
+  flex-direction: row;
+  margin-bottom: 18rpx;
+}
+
+.sort-item {
+  padding: 11rpx 26rpx;
+  margin-right: 14rpx;
+  border-radius: 30rpx;
+  background: #EFE9DE;
+  color: #7C7468;
+  font-size: 22rpx;
+}
+
+.sort-item.active {
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-weight: 600;
+}
+
+.offer-card {
+  padding: 24rpx;
+  margin-bottom: 18rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.offer-top {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.offer-thumb {
+  width: 92rpx;
+  height: 122rpx;
+  border-radius: 12rpx;
+  margin-right: 18rpx;
+  flex-shrink: 0;
+  background: #EFE9DE;
+}
+
+.thumb-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #B7AB99;
+  font-size: 32rpx;
+}
+
+.offer-main {
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+}
+
+.seller-meta {
+  flex: 1;
+  min-width: 0;
+  margin-left: 12rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.seller-name {
+  color: #2F3A33;
+  font-size: 27rpx;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.offer-cond {
+  margin-top: 8rpx;
+  color: #9A9185;
+  font-size: 22rpx;
+}
+
+.offer-price {
+  color: #D97745;
+  font-size: 34rpx;
+  font-weight: 700;
+}
+
+.offer-desc {
+  display: block;
+  margin-top: 16rpx;
+  color: #6F776F;
+  font-size: 23rpx;
+  line-height: 36rpx;
+}
+
+.offer-bottom {
+  margin-top: 18rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.offer-note {
+  color: #A79C8C;
+  font-size: 21rpx;
+}
+
+.offer-actions {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.cart-add-btn {
+  padding: 13rpx 28rpx;
+  margin-right: 14rpx;
+  border: 1px solid #2F6B57;
+  border-radius: 36rpx;
+  background: #FFFFFF;
+  color: #2F6B57;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.want-btn {
+  padding: 13rpx 34rpx;
+  border-radius: 36rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.empty {
+  margin-top: 30rpx;
+  padding: 60rpx 30rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  color: #2F3A33;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 12rpx;
+  color: #9A9185;
+  font-size: 23rpx;
+}
+
+.preview-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(24, 28, 25, 0.76);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.preview-window-img {
+  width: 80vw;
+  height: 80vw;
+  max-height: 70vh;
+  border-radius: 20rpx;
+  background: #FFFFFF;
+}
+</style>

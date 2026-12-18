@@ -1,0 +1,115 @@
+<template>
+  <view class="content">
+    <view class="form-item">
+      <text class="label">书名</text>
+      <input v-model="form.title" placeholder="请输入书名" />
+    </view>
+    <view class="form-item">
+      <text class="label">作者</text>
+      <input v-model="form.author" placeholder="请输入作者" />
+    </view>
+    <view class="form-item">
+      <text class="label">售价</text>
+      <input v-model="form.price" type="number" placeholder="请输入售价" />
+    </view>
+    <view class="form-item">
+      <text class="label">成色</text>
+      <input v-model="form.condition" placeholder="如：九成新" />
+    </view>
+    <view class="form-item">
+      <text class="label">描述</text>
+      <input v-model="form.description" placeholder="补充说明" />
+    </view>
+
+    <button type="primary" @click="submit">保存修改</button>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      bookId: '',
+      form: {
+        title: '',
+        author: '',
+        price: '',
+        condition: '',
+        description: ''
+      }
+    };
+  },
+  onLoad(options) {
+    this.bookId = options.id || '';
+    this.loadDetail();
+  },
+  methods: {
+    loadDetail() {
+      uniCloud.callFunction({
+        name: 'bookServer',
+        data: { action: 'detail', id: this.bookId },
+        success: (res) => {
+          if (res.result.code === 0 && res.result.data) {
+            const b = res.result.data;
+            this.form.title = b.title;
+            this.form.author = b.author;
+            this.form.price = String(b.price);
+            this.form.condition = b.condition;
+            this.form.description = b.description;
+          }
+        }
+      });
+    },
+    submit() {
+      if (!this.form.title || !this.form.price) {
+        uni.showToast({ title: '书名和售价必填', icon: 'none' });
+        return;
+      }
+	  const userInfo=uni.getStorageSync('userInfo');
+	  if(!userInfo){
+		  uni.showToast({title:'请先登录',icon:'none'});
+		  return;
+	  }
+      uniCloud.callFunction({
+        name: 'bookServer',
+        data: {
+          action: 'update',
+          id: this.bookId,
+          data: {
+            title: this.form.title,
+            author: this.form.author,
+            price: Number(this.form.price),
+            condition: this.form.condition,
+            description: this.form.description,
+			operator_id:userInfo._id
+          }
+        },
+        success: (res) => {
+          if (res.result.code === 0) {
+            uni.showToast({ title: '保存成功' });
+            setTimeout(() => uni.navigateBack(), 800);
+          } else {
+            uni.showToast({ title: res.result.msg, icon: 'none' });
+          }
+        },
+        fail: (err) => {
+          console.error(err);
+          uni.showToast({ title: '调用失败', icon: 'none' });
+        }
+      });
+    }
+  }
+};
+</script>
+
+<style>
+.content { padding: 30rpx; }
+.form-item { margin-bottom: 30rpx; }
+.label { display: block; font-size: 28rpx; color: #333; margin-bottom: 12rpx; }
+input {
+  border: 1px solid #ddd;
+  border-radius: 8rpx;
+  padding: 16rpx;
+  font-size: 28rpx;
+}
+</style>

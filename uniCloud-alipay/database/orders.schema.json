@@ -1,0 +1,40 @@
+// 文档教程: https://uniapp.dcloud.net.cn/uniCloud/schema
+{
+  "bsonType": "object",
+  "required": ["book_id", "buyer_id", "seller_id", "status"],
+  "permission": {
+    "read": true,
+    "create": true,
+    "update": true,
+    "delete": false
+  },
+  "properties": {
+    "offer_id": { "bsonType": "string", "index": true },
+    "book_id": { "bsonType": "string", "index": true },
+    "book_title": { "bsonType": "string" },
+    "price": { "bsonType": "int" },
+    "condition": { "bsonType": "string" },
+    "buyer_id": { "bsonType": "string", "index": true },
+    "buyer_name": { "bsonType": "string" },
+    "seller_id": { "bsonType": "string", "index": true },
+    "seller_name": { "bsonType": "string" },
+    "status": { "bsonType": "string", "index": true },
+    "paid": { "bsonType": "bool" },
+    "pay_deadline": { "bsonType": "timestamp", "index": true },
+    "confirm_deadline": { "bsonType": "timestamp", "index": true },
+    "paid_date": { "bsonType": "timestamp" },
+    "confirmed_date": { "bsonType": "timestamp" },
+    "finish_date": { "bsonType": "timestamp" },
+    "cancel_date": { "bsonType": "timestamp" },
+    "expire_date": { "bsonType": "timestamp" },
+    "expired_reason": { "bsonType": "string" },
+    "refund_status": { "bsonType": "string" },
+    "refund_amount": { "bsonType": "int" },
+    "refund_date": { "bsonType": "timestamp" },
+    "batch_id": { "bsonType": "string", "index": true },
+    "batch_total": { "bsonType": "int" },
+    "batch_count": { "bsonType": "int" },
+    "create_date": { "bsonType": "timestamp", "index": true },
+    "update_date": { "bsonType": "timestamp" }
+  }
+}

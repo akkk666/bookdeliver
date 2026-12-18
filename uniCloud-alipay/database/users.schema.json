@@ -1,0 +1,27 @@
+// 文档教程: https://uniapp.dcloud.net.cn/uniCloud/schema
+{
+	"bsonType": "object",
+	"required": [],
+	"permission": {
+		"read": true,
+		"create": true,
+		"update": true,
+		"delete": true
+	},
+	"properties": {
+		"_id": {
+			"description": "ID，系统自动生成"
+		},
+		"username":{"bsonType":"string"},
+		"phone":{"bsonType":"long"},
+		"student_number":{"bsonType":"long"},
+		"role":{"bsonType":"string"},
+		"create_date":{"bsonType":"timestamp"},
+		"account": { "bsonType": "string", "index": { "unique": true } },
+		"password": { "bsonType": "string" ,"permission":{"read":false}},
+		"nickname": { "bsonType": "string" },
+		"gender": { "bsonType": "string" },
+		"avatar": { "bsonType": "string" }
+		
+	}
+}

@@ -1,0 +1,273 @@
+<template>
+  <view class="page">
+    <view class="head">
+      <text class="head-title">我的收藏</text>
+      <text class="head-sub">共 {{ favorites.length }} 本 · 报价变动会通过消息通知你</text>
+    </view>
+
+    <view class="fav-list">
+      <view
+        v-for="fav in favorites"
+        :key="fav._id"
+        class="fav-card"
+        @click="goDetail(fav.book_id)"
+      >
+        <image
+          v-if="fav.book.cover"
+          :src="fav.book.cover"
+          mode="aspectFill"
+          class="fav-cover"
+        />
+        <view v-else class="fav-cover fav-empty">
+          <text>书</text>
+        </view>
+
+        <view class="fav-main">
+          <text class="fav-title">{{ fav.book.title }}</text>
+          <text class="fav-meta">{{ fav.book.author || '佚名' }} · {{ fav.book.category || '其他' }}</text>
+          <view class="fav-bottom">
+            <text v-if="fav.book.offer_count > 0" class="fav-price">¥{{ fav.book.min_price }} 起</text>
+            <text v-else class="fav-price muted">暂无报价</text>
+            <text class="fav-count">{{ fav.book.offer_count || 0 }} 位卖家</text>
+          </view>
+        </view>
+
+        <view class="star-on" @click.stop="unfavorite(fav.book_id)">
+          <text>★</text>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="favorites.length === 0" class="empty">
+      <text class="empty-title">还没有收藏的书</text>
+      <text class="empty-sub">去书籍详情页点一下五角星，就能在这里看到它</text>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      favorites: [],
+      userInfo: null
+    };
+  },
+  onShow() {
+    const info = uni.getStorageSync('userInfo');
+    if (!info) {
+      uni.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => {
+        uni.navigateTo({ url: '/pages/login/login' });
+      }, 800);
+      return;
+    }
+    this.userInfo = info;
+    this.loadFavorites();
+  },
+  methods: {
+    loadFavorites() {
+      uniCloud.callFunction({
+        name: 'bookServer',
+        data: {
+          action: 'myFavorites',
+          data: { user_id: this.userInfo._id }
+        },
+        success: async (res) => {
+          if (res.result.code !== 0) return;
+          const list = res.result.data || [];
+          const covers = [];
+          for (const fav of list) {
+            if (fav.book && fav.book.cover) covers.push(fav.book.cover);
+          }
+          if (covers.length > 0) {
+            try {
+              const urlRes = await uniCloud.getTempFileURL({ fileList: covers });
+              const urlMap = {};
+              (urlRes.fileList || []).forEach((f: any) => {
+                if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL;
+              });
+              for (const fav of list) {
+                if (fav.book && fav.book.cover && urlMap[fav.book.cover]) {
+                  fav.book.cover = urlMap[fav.book.cover];
+                }
+              }
+            } catch (e) {
+              console.error('转换封面失败', e);
+            }
+          }
+          this.favorites = list;
+        },
+        fail: (err) => {
+          console.error(err);
+        }
+      });
+    },
+    goDetail(id: string) {
+      uni.navigateTo({ url: '/pages/detail/detail?id=' + id });
+    },
+    unfavorite(bookId: string) {
+      uni.showModal({
+        title: '取消收藏',
+        content: '确定不再收藏这本书吗？',
+        success: (res) => {
+          if (!res.confirm) return;
+          uniCloud.callFunction({
+            name: 'bookServer',
+            data: {
+              action: 'toggleFavorite',
+              data: { user_id: this.userInfo._id, book_id: bookId }
+            },
+            success: (r) => {
+              if (r.result.code === 0) {
+                uni.showToast({ title: '已取消收藏', icon: 'none' });
+                this.loadFavorites();
+              } else {
+                uni.showToast({ title: r.result.msg, icon: 'none' });
+              }
+            }
+          });
+        }
+      });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 32rpx 28rpx 60rpx;
+  background: #F7F4EE;
+}
+
+.head {
+  padding: 6rpx 4rpx 26rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.head-title {
+  color: #1F2A24;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.head-sub {
+  margin-top: 8rpx;
+  color: #8F8679;
+  font-size: 23rpx;
+  line-height: 34rpx;
+}
+
+.fav-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 22rpx;
+  margin-bottom: 18rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.fav-cover {
+  width: 112rpx;
+  height: 150rpx;
+  margin-right: 20rpx;
+  flex-shrink: 0;
+  border-radius: 14rpx;
+  background: #EFE9DE;
+}
+
+.fav-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #B7AB99;
+  font-size: 38rpx;
+  font-weight: 700;
+}
+
+.fav-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fav-title {
+  color: #1F2A24;
+  font-size: 29rpx;
+  font-weight: 700;
+  line-height: 40rpx;
+}
+
+.fav-meta {
+  margin-top: 8rpx;
+  color: #8F8679;
+  font-size: 22rpx;
+}
+
+.fav-bottom {
+  margin-top: 16rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.fav-price {
+  color: #D97745;
+  font-size: 30rpx;
+  font-weight: 700;
+}
+
+.fav-price.muted {
+  color: #A79C8C;
+  font-size: 22rpx;
+  font-weight: 400;
+}
+
+.fav-count {
+  color: #9A9185;
+  font-size: 20rpx;
+}
+
+.star-on {
+  width: 58rpx;
+  height: 58rpx;
+  line-height: 56rpx;
+  margin-left: 10rpx;
+  flex-shrink: 0;
+  text-align: center;
+  border-radius: 50%;
+  background: #FFF2D9;
+  color: #D9A441;
+  font-size: 34rpx;
+}
+
+.empty {
+  margin-top: 40rpx;
+  padding: 70rpx 30rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  color: #2F3A33;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 12rpx;
+  color: #9A9185;
+  font-size: 23rpx;
+  line-height: 34rpx;
+  text-align: center;
+}
+</style>

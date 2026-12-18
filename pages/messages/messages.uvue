@@ -1,0 +1,642 @@
+<template>
+  <view class="page">
+    <view class="head">
+      <view class="head-left">
+        <text class="head-title">消息</text>
+        <text class="head-sub">订单、私信与书价动态</text>
+      </view>
+      <view v-if="messages.length > 0 || conversations.length > 0" class="read-all-btn" @click="markAllRead">全部已读</view>
+    </view>
+
+    <view v-if="conversations.length > 0" class="section">
+      <view class="section-head">
+        <view class="section-title">
+          <view class="title-bar"></view>
+          <text>私信</text>
+        </view>
+        <text class="section-count">{{ conversations.length }} 条</text>
+      </view>
+      <view
+        v-for="c in conversations"
+        :key="c.offer_id + '_' + c.other_user_id"
+        class="chat-card"
+        @click="openChat(c)"
+      >
+        <view class="chat-avatar-wrap">
+          <user-avatar
+            :src="c.other_user_avatar_url"
+            :name="c.other_user_name"
+            :size="72"
+          />
+        </view>
+        <view class="chat-main">
+          <view class="chat-top">
+            <text class="chat-name">{{ c.other_user_name }}</text>
+            <text class="chat-time">{{ formatChatTime(c.last_time) }}</text>
+          </view>
+          <text class="chat-book">{{ c.book_title }}</text>
+          <text class="chat-last">{{ c.last_message }}</text>
+        </view>
+        <text v-if="c.unread > 0" class="chat-badge">{{ c.unread > 99 ? '99+' : c.unread }}</text>
+      </view>
+    </view>
+
+    <view v-if="reminders.length > 0" class="section">
+      <view class="section-head">
+        <view class="section-title">
+          <view class="title-bar"></view>
+          <text>待处理订单</text>
+        </view>
+        <text class="section-count">{{ reminders.length }} 条</text>
+      </view>
+      <view
+        v-for="r in reminders"
+        :key="r.order_id"
+        class="reminder-card"
+        @click="goOrders"
+      >
+        <view class="reminder-icon">
+          <text>{{ actionIcon(r.action) }}</text>
+        </view>
+        <view class="reminder-main">
+          <text class="reminder-title">{{ r.book_title }}</text>
+          <text class="reminder-sub">{{ roleText(r.role) }} · {{ actionText(r.action) }}</text>
+        </view>
+        <view class="reminder-right">
+          <text class="reminder-price">¥{{ r.price }}</text>
+          <text v-if="r.deadline" class="reminder-time">{{ remainText(r.deadline) }}</text>
+        </view>
+        <text class="arrow">›</text>
+      </view>
+    </view>
+
+    <view v-if="messages.length > 0" class="section">
+      <view class="section-head">
+        <view class="section-title">
+          <view class="title-bar"></view>
+          <text>消息通知</text>
+        </view>
+        <text class="section-count">{{ messages.length }} 条</text>
+      </view>
+      <view
+        v-for="m in messages"
+        :key="m._id"
+        class="msg-card"
+        :class="{ unread: !m.is_read }"
+        @click="openMessage(m)"
+      >
+        <view class="msg-dot" :class="{ read: m.is_read }"></view>
+        <view class="msg-main">
+          <text class="msg-title">{{ m.title }}</text>
+          <text class="msg-content">{{ m.content }}</text>
+          <text class="msg-time">{{ formatTime(m.create_date) }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="reminders.length === 0 && messages.length === 0 && conversations.length === 0" class="empty">
+      <text class="empty-title">暂时没有消息</text>
+      <text class="empty-sub">有新的订单、私信或收藏书价变动时，会在这里提醒你</text>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      userInfo: null,
+      reminders: [],
+      messages: [],
+      conversations: [],
+      now: Date.now(),
+      timer: 0
+    };
+  },
+  onShow() {
+    const info = uni.getStorageSync('userInfo');
+    if (!info) {
+      uni.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => {
+        uni.navigateTo({ url: '/pages/login/login' });
+      }, 800);
+      return;
+    }
+    this.userInfo = info;
+    this.now = Date.now();
+    this.loadReminders();
+    this.loadMessages();
+    this.loadConversations();
+    this.startTimer();
+  },
+  onHide() {
+    this.stopTimer();
+  },
+  onUnload() {
+    this.stopTimer();
+  },
+  methods: {
+    startTimer() {
+      this.stopTimer();
+      this.timer = setInterval(() => {
+        this.now = Date.now();
+      }, 1000);
+    },
+    stopTimer() {
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = 0;
+      }
+    },
+    loadReminders() {
+      uniCloud.callFunction({
+        name: 'orderServer',
+        data: {
+          action: 'reminders',
+          data: { user_id: this.userInfo._id }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0) {
+            this.reminders = res.result.data || [];
+          }
+        },
+        fail: (err) => {
+          console.error('加载订单提醒失败', err);
+        }
+      });
+    },
+    loadMessages() {
+      uniCloud.callFunction({
+        name: 'messageServer',
+        data: {
+          action: 'list',
+          data: { user_id: this.userInfo._id }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0) {
+            this.messages = res.result.data || [];
+          }
+        },
+        fail: (err) => {
+          console.error('加载消息失败', err);
+        }
+      });
+    },
+    loadConversations() {
+      uniCloud.callFunction({
+        name: 'chatServer',
+        data: {
+          action: 'conversations',
+          data: { user_id: this.userInfo._id }
+        },
+        success: async (res) => {
+          if (res.result && res.result.code === 0) {
+            const list = res.result.data || [];
+            const fileIds: string[] = [];
+            for (const c of list) {
+              if (c.other_user_avatar && fileIds.indexOf(c.other_user_avatar) < 0) {
+                fileIds.push(c.other_user_avatar);
+              }
+            }
+            const urlMap: any = {};
+            if (fileIds.length > 0) {
+              try {
+                const urlRes = await uniCloud.getTempFileURL({ fileList: fileIds });
+                (urlRes.fileList || []).forEach((f: any) => {
+                  if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL;
+                });
+              } catch (e) {
+                console.error('转换私信头像失败', e);
+              }
+            }
+            list.forEach((c: any) => {
+              c.other_user_avatar_url = c.other_user_avatar && urlMap[c.other_user_avatar]
+                ? urlMap[c.other_user_avatar]
+                : '';
+            });
+            this.conversations = list;
+          }
+        },
+        fail: (err) => {
+          console.error('加载私信失败', err);
+        }
+      });
+    },
+    markAllRead() {
+      uniCloud.callFunction({
+        name: 'messageServer',
+        data: {
+          action: 'markAllRead',
+          data: { user_id: this.userInfo._id }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0) {
+            for (const msg of this.messages) {
+              msg.is_read = true;
+            }
+            uni.showToast({ title: '已全部已读', icon: 'none' });
+          }
+        },
+        fail: (err) => {
+          console.error('全部已读失败', err);
+        }
+      });
+      uniCloud.callFunction({
+        name: 'chatServer',
+        data: {
+          action: 'markAllRead',
+          data: { user_id: this.userInfo._id }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0) {
+            for (const c of this.conversations) {
+              c.unread = 0;
+            }
+          }
+        },
+        fail: (err) => {
+          console.error('私信全部已读失败', err);
+        }
+      });
+    },
+    openMessage(msg: any) {
+      if (msg.is_read === true) {
+        this.navigateByMessage(msg);
+        return;
+      }
+      uniCloud.callFunction({
+        name: 'messageServer',
+        data: {
+          action: 'markRead',
+          data: { user_id: this.userInfo._id, message_id: msg._id }
+        },
+        success: () => {
+          msg.is_read = true;
+          this.navigateByMessage(msg);
+        },
+        fail: () => {
+          this.navigateByMessage(msg);
+        }
+      });
+    },
+    navigateByMessage(msg: any) {
+      if (msg.type === 'favorite' && msg.book_id) {
+        uni.navigateTo({ url: '/pages/detail/detail?id=' + msg.book_id });
+      } else if (msg.type === 'order' || msg.order_id) {
+        uni.navigateTo({ url: '/pages/orders/orders' });
+      } else if (msg.book_id) {
+        uni.navigateTo({ url: '/pages/detail/detail?id=' + msg.book_id });
+      }
+    },
+    goOrders() {
+      uni.navigateTo({ url: '/pages/orders/orders' });
+    },
+    openChat(c: any) {
+      uni.navigateTo({
+        url: '/pages/chat/chat?offer_id=' + c.offer_id +
+          '&peer_id=' + c.other_user_id
+      });
+    },
+    formatChatTime(ts: any): string {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const m = ('0' + (d.getMonth() + 1)).slice(-2);
+      const day = ('0' + d.getDate()).slice(-2);
+      const h = ('0' + d.getHours()).slice(-2);
+      const min = ('0' + d.getMinutes()).slice(-2);
+      return m + '-' + day + ' ' + h + ':' + min;
+    },
+    actionIcon(action: string): string {
+      if (action === 'pay') return '付';
+      if (action === 'confirm') return '确';
+      if (action === 'finish') return '收';
+      return '单';
+    },
+    actionText(action: string): string {
+      if (action === 'pay') return '待支付';
+      if (action === 'confirm') return '待确认';
+      if (action === 'finish') return '待确认收货';
+      return '待处理';
+    },
+    roleText(role: string): string {
+      return role === 'seller' ? '我卖出的' : '我买到的';
+    },
+    remainText(deadline: number): string {
+      if (!deadline) return '';
+      const diff = deadline - this.now;
+      if (diff <= 0) return '已超时';
+      const total = Math.floor(diff / 1000);
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      if (h > 0) return '剩余 ' + h + ' 小时 ' + m + ' 分钟';
+      return '剩余 ' + m + ' 分 ' + ('0' + s).slice(-2) + ' 秒';
+    },
+    formatTime(ts: any): string {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const m = ('0' + (d.getMonth() + 1)).slice(-2);
+      const day = ('0' + d.getDate()).slice(-2);
+      const h = ('0' + d.getHours()).slice(-2);
+      const min = ('0' + d.getMinutes()).slice(-2);
+      return y + '-' + m + '-' + day + ' ' + h + ':' + min;
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 32rpx 28rpx 60rpx;
+  background: #F7F4EE;
+}
+
+.head {
+  padding: 6rpx 4rpx 10rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.head-left {
+  display: flex;
+  flex-direction: column;
+}
+
+.head-title {
+  color: #1F2A24;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.head-sub {
+  margin-top: 8rpx;
+  color: #8F8679;
+  font-size: 23rpx;
+}
+
+.read-all-btn {
+  padding: 10rpx 24rpx;
+  border: 1px solid #D9D0C3;
+  border-radius: 30rpx;
+  color: #5E685F;
+  font-size: 22rpx;
+}
+
+.section {
+  margin-top: 26rpx;
+}
+
+.section-head {
+  padding: 0 4rpx 14rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.section-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  color: #1F2A24;
+  font-size: 28rpx;
+  font-weight: 700;
+}
+
+.title-bar {
+  width: 8rpx;
+  height: 28rpx;
+  margin-right: 12rpx;
+  border-radius: 8rpx;
+  background: #D97745;
+}
+
+.section-count {
+  color: #9A9185;
+  font-size: 21rpx;
+}
+
+.chat-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 22rpx;
+  margin-bottom: 14rpx;
+  background: #FFFFFF;
+  border-radius: 22rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.chat-avatar-wrap {
+  margin-right: 16rpx;
+  flex-shrink: 0;
+}
+
+.chat-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-top {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.chat-name {
+  color: #1F2A24;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.chat-time {
+  color: #B0A596;
+  font-size: 19rpx;
+}
+
+.chat-book {
+  margin-top: 6rpx;
+  color: #8F8679;
+  font-size: 21rpx;
+}
+
+.chat-last {
+  margin-top: 6rpx;
+  color: #5F685F;
+  font-size: 22rpx;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-badge {
+  min-width: 32rpx;
+  height: 32rpx;
+  line-height: 32rpx;
+  margin-left: 12rpx;
+  padding: 0 8rpx;
+  flex-shrink: 0;
+  text-align: center;
+  border-radius: 16rpx;
+  background: #D97745;
+  color: #FFFDF8;
+  font-size: 19rpx;
+  font-weight: 700;
+}
+
+.reminder-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 22rpx;
+  margin-bottom: 14rpx;
+  background: #FFFFFF;
+  border-radius: 22rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.reminder-icon {
+  width: 64rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  margin-right: 16rpx;
+  flex-shrink: 0;
+  text-align: center;
+  border-radius: 50%;
+  background: #FFF2DF;
+  color: #B5762C;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.reminder-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.reminder-title {
+  color: #1F2A24;
+  font-size: 27rpx;
+  font-weight: 700;
+  line-height: 38rpx;
+}
+
+.reminder-sub {
+  margin-top: 6rpx;
+  color: #9A9185;
+  font-size: 21rpx;
+}
+
+.reminder-right {
+  margin-left: 12rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.reminder-price {
+  color: #D97745;
+  font-size: 28rpx;
+  font-weight: 700;
+}
+
+.reminder-time {
+  margin-top: 4rpx;
+  color: #C26A3F;
+  font-size: 20rpx;
+}
+
+.arrow {
+  margin-left: 10rpx;
+  color: #C0B6A7;
+  font-size: 38rpx;
+  line-height: 38rpx;
+}
+
+.msg-card {
+  display: flex;
+  flex-direction: row;
+  padding: 22rpx;
+  margin-bottom: 14rpx;
+  background: #FFFFFF;
+  border-radius: 22rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.msg-card.unread {
+  background: #FFFDF8;
+}
+
+.msg-dot {
+  width: 14rpx;
+  height: 14rpx;
+  margin-top: 12rpx;
+  margin-right: 14rpx;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #D97745;
+}
+
+.msg-dot.read {
+  background: #E5DED2;
+}
+
+.msg-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.msg-title {
+  color: #1F2A24;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.msg-content {
+  margin-top: 8rpx;
+  color: #6F776F;
+  font-size: 23rpx;
+  line-height: 34rpx;
+}
+
+.msg-time {
+  margin-top: 10rpx;
+  color: #B0A596;
+  font-size: 20rpx;
+}
+
+.empty {
+  margin-top: 50rpx;
+  padding: 70rpx 30rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  color: #2F3A33;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 12rpx;
+  color: #9A9185;
+  font-size: 23rpx;
+  line-height: 34rpx;
+  text-align: center;
+}
+</style>

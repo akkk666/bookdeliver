@@ -1,0 +1,485 @@
+<template>
+  <view class="page">
+    <view v-if="offer" class="content">
+      <view class="hero">
+        <image
+          v-if="coverUrl"
+          :src="coverUrl"
+          mode="aspectFill"
+          class="hero-cover"
+          @click="previewCover"
+        />
+        <view v-else class="hero-cover hero-empty">
+          <text>书</text>
+        </view>
+        <view class="hero-info">
+          <text class="hero-title">{{ book ? book.title : '未知书名' }}</text>
+          <text class="hero-meta" v-if="book">{{ book.author || '佚名' }} · {{ book.category || '其他' }}</text>
+          <view class="price-row">
+            <text class="price">¥{{ offer.price }}</text>
+            <text class="condition">{{ offer.condition || '成色未填' }}</text>
+          </view>
+          <text class="status">报价状态：{{ offer.status }}</text>
+        </view>
+      </view>
+
+      <view class="card">
+        <text class="card-title">卖家信息</text>
+        <view class="row">
+          <text class="row-label">卖家</text>
+          <view class="seller-inline">
+            <user-avatar
+              :src="sellerAvatarUrl"
+              :name="offer.seller_name"
+              :size="48"
+            />
+            <text class="row-value seller-value">{{ offer.seller_name || '卖家' }}</text>
+          </view>
+        </view>
+        <view class="row">
+          <text class="row-label">成色</text>
+          <text class="row-value">{{ offer.condition || '未填写' }}</text>
+        </view>
+        <text class="desc">{{ offer.description || '卖家没有补充描述' }}</text>
+      </view>
+
+      <view class="card">
+        <text class="card-title">书籍信息</text>
+        <view class="row">
+          <text class="row-label">书名</text>
+          <text class="row-value">{{ book ? book.title : '未知书名' }}</text>
+        </view>
+        <view class="row">
+          <text class="row-label">作者</text>
+          <text class="row-value">{{ book ? (book.author || '佚名') : '佚名' }}</text>
+        </view>
+        <view class="row">
+          <text class="row-label">分类</text>
+          <text class="row-value">{{ book ? (book.category || '其他') : '其他' }}</text>
+        </view>
+        <view class="row">
+          <text class="row-label">这本书最低价</text>
+          <text class="row-value">¥{{ book ? book.min_price : 0 }}</text>
+        </view>
+        <text class="link" @click="goBook">查看这本书的其他报价 ›</text>
+      </view>
+
+      <view v-if="isSeller" class="card inquiry-card">
+        <text class="card-title">这是你的报价</text>
+        <text class="inquiry-tip">买家会在这里联系你询问这本书。</text>
+      </view>
+
+      <view v-else-if="offer.status === '在售'" class="card inquiry-card">
+        <text class="card-title">询问卖家</text>
+        <text class="inquiry-tip">问问成色、笔记、交易方式，或者约个面交时间</text>
+        <textarea
+          v-model="question"
+          class="inquiry-input"
+          maxlength="200"
+          placeholder="输入你想问卖家的问题..."
+        />
+        <view class="inquiry-actions">
+          <view class="send-inquiry-btn" :class="{ disabled: sending }" @click="sendInquiry">发送询问</view>
+          <text class="chat-link" @click="goChat">查看历史对话</text>
+        </view>
+      </view>
+
+      <view v-else class="card inquiry-card">
+        <text class="card-title">报价已失效</text>
+        <text class="inquiry-tip">这条报价当前不在售，暂时无法联系卖家。</text>
+      </view>
+    </view>
+
+    <view v-else class="loading-state">
+      <text>报价信息加载中...</text>
+    </view>
+
+    <view v-if="offer && showPreview" class="preview-mask" @click="closePreview">
+      <image :src="previewUrl" mode="aspectFit" class="preview-img" @click.stop />
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      offerId: '',
+      offer: null,
+      book: null,
+      coverUrl: '',
+      sellerAvatarUrl: '',
+      question: '',
+      userInfo: null,
+      isSeller: false,
+      sending: false,
+      showPreview: false,
+      previewUrl: ''
+    };
+  },
+  onLoad(options) {
+    this.offerId = options.id || '';
+    this.loadOffer();
+  },
+  onShow() {
+    this.userInfo = uni.getStorageSync('userInfo') || null;
+    this.updateSellerState();
+  },
+  methods: {
+    loadOffer() {
+      uni.showLoading({ title: '加载中...' });
+      uniCloud.callFunction({
+        name: 'offerServer',
+        data: { action: 'detail', id: this.offerId },
+        success: async (res) => {
+          uni.hideLoading();
+          if (res.result && res.result.code === 0) {
+            const data = res.result.data;
+            this.offer = data.offer;
+            this.book = data.book;
+            const cover = this.offer.cover || (this.book ? this.book.cover : '');
+            const avatar = this.offer.seller_avatar || '';
+            const fileIds: string[] = [];
+            if (cover) fileIds.push(cover);
+            if (avatar && fileIds.indexOf(avatar) < 0) fileIds.push(avatar);
+            if (fileIds.length > 0) {
+              try {
+                const urlRes = await uniCloud.getTempFileURL({ fileList: fileIds });
+                const urlMap: any = {};
+                (urlRes.fileList || []).forEach((f: any) => {
+                  if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL;
+                });
+                this.coverUrl = cover && urlMap[cover] ? urlMap[cover] : '';
+                this.sellerAvatarUrl = avatar && urlMap[avatar] ? urlMap[avatar] : '';
+              } catch (e) {
+                console.error('转换报价封面或头像失败', e);
+              }
+            }
+            this.updateSellerState();
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '加载失败',
+              icon: 'none'
+            });
+          }
+        },
+        fail: (err) => {
+          uni.hideLoading();
+          console.error('加载报价失败', err);
+          uni.showToast({ title: '加载失败', icon: 'none' });
+        }
+      });
+    },
+    updateSellerState() {
+      this.isSeller = !!(this.userInfo && this.offer && this.userInfo._id === this.offer.seller_id);
+    },
+    requireLogin(): boolean {
+      if (!this.userInfo) {
+        uni.showToast({ title: '请先登录', icon: 'none' });
+        setTimeout(() => {
+          uni.navigateTo({ url: '/pages/login/login' });
+        }, 800);
+        return false;
+      }
+      return true;
+    },
+    sendInquiry() {
+      if (!this.offer || this.sending) return;
+      if (!this.requireLogin()) return;
+      if (this.isSeller) {
+        uni.showToast({ title: '不能联系自己', icon: 'none' });
+        return;
+      }
+      if (this.offer.status !== '在售') {
+        uni.showToast({ title: '该报价已失效', icon: 'none' });
+        return;
+      }
+      const content = this.question.trim();
+      if (!content) {
+        uni.showToast({ title: '请输入想询问的内容', icon: 'none' });
+        return;
+      }
+
+      this.sending = true;
+      uniCloud.callFunction({
+        name: 'chatServer',
+        data: {
+          action: 'send',
+          data: {
+            sender_id: this.userInfo._id,
+            receiver_id: this.offer.seller_id,
+            offer_id: this.offer._id,
+            content: content
+          }
+        },
+        success: (res) => {
+          this.sending = false;
+          if (res.result && res.result.code === 0) {
+            this.question = '';
+            uni.showToast({ title: '已发送给卖家', icon: 'none' });
+            setTimeout(() => {
+              uni.navigateTo({
+                url: '/pages/chat/chat?offer_id=' + this.offer._id +
+                  '&peer_id=' + this.offer.seller_id
+              });
+            }, 500);
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '发送失败',
+              icon: 'none'
+            });
+          }
+        },
+        fail: (err) => {
+          this.sending = false;
+          console.error('发送询问失败', err);
+          uni.showToast({ title: '发送失败', icon: 'none' });
+        }
+      });
+    },
+    goChat() {
+      if (!this.offer) return;
+      if (!this.requireLogin()) return;
+      uni.navigateTo({
+        url: '/pages/chat/chat?offer_id=' + this.offer._id +
+          '&peer_id=' + this.offer.seller_id
+      });
+    },
+    goBook() {
+      if (!this.offer) return;
+      uni.navigateTo({ url: '/pages/detail/detail?id=' + this.offer.book_id });
+    },
+    previewCover() {
+      if (!this.coverUrl) return;
+      this.previewUrl = this.coverUrl;
+      this.showPreview = true;
+    },
+    closePreview() {
+      this.showPreview = false;
+      this.previewUrl = '';
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 30rpx 28rpx 60rpx;
+  background: #F7F4EE;
+}
+
+.hero {
+  display: flex;
+  flex-direction: row;
+  padding: 24rpx;
+  background: #FFFFFF;
+  border-radius: 28rpx;
+  box-shadow: 0 12rpx 30rpx rgba(54, 45, 35, 0.06);
+}
+
+.hero-cover {
+  width: 170rpx;
+  height: 230rpx;
+  flex-shrink: 0;
+  border-radius: 16rpx;
+  background: #EFE9DE;
+}
+
+.hero-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #B7AB99;
+  font-size: 46rpx;
+  font-weight: 700;
+}
+
+.hero-info {
+  flex: 1;
+  min-width: 0;
+  margin-left: 24rpx;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.hero-title {
+  color: #1F2A24;
+  font-size: 34rpx;
+  font-weight: 700;
+  line-height: 46rpx;
+}
+
+.hero-meta {
+  margin-top: 8rpx;
+  color: #8F8679;
+  font-size: 22rpx;
+}
+
+.price-row {
+  margin-top: 22rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+}
+
+.price {
+  color: #D97745;
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.condition {
+  margin-left: 14rpx;
+  color: #8F8679;
+  font-size: 23rpx;
+}
+
+.status {
+  margin-top: 12rpx;
+  color: #9A9185;
+  font-size: 21rpx;
+}
+
+.card {
+  margin-top: 20rpx;
+  padding: 26rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.card-title {
+  display: block;
+  margin-bottom: 8rpx;
+  color: #1F2A24;
+  font-size: 27rpx;
+  font-weight: 700;
+}
+
+.row {
+  padding: 18rpx 0;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid #F3EEE5;
+}
+
+.row-label {
+  color: #9A9185;
+  font-size: 23rpx;
+}
+
+.row-value {
+  max-width: 68%;
+  text-align: right;
+  color: #3C463F;
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+
+.seller-inline {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.seller-value {
+  margin-left: 12rpx;
+}
+
+.desc {
+  display: block;
+  margin-top: 16rpx;
+  color: #5F685F;
+  font-size: 24rpx;
+  line-height: 38rpx;
+}
+
+.link {
+  display: block;
+  margin-top: 18rpx;
+  color: #2F6B57;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.inquiry-tip {
+  display: block;
+  margin-top: 6rpx;
+  color: #9A9185;
+  font-size: 22rpx;
+  line-height: 34rpx;
+}
+
+.inquiry-input {
+  width: 100%;
+  height: 150rpx;
+  margin-top: 18rpx;
+  padding: 18rpx 20rpx;
+  box-sizing: border-box;
+  background: #FAF7F1;
+  border: 1px solid #EEE7DC;
+  border-radius: 18rpx;
+  color: #1F2A24;
+  font-size: 25rpx;
+  line-height: 36rpx;
+}
+
+.inquiry-actions {
+  margin-top: 18rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.send-inquiry-btn {
+  padding: 16rpx 36rpx;
+  border-radius: 36rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.send-inquiry-btn.disabled {
+  opacity: 0.55;
+}
+
+.chat-link {
+  margin-left: 20rpx;
+  color: #2F6B57;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.loading-state {
+  padding: 120rpx 0;
+  text-align: center;
+  color: #9A9185;
+  font-size: 24rpx;
+}
+
+.preview-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(24, 28, 25, 0.76);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.preview-img {
+  width: 80vw;
+  height: 80vw;
+  max-height: 70vh;
+  border-radius: 20rpx;
+  background: #FFFFFF;
+}
+</style>

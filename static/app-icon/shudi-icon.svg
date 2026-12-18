@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2F6B57"/>
+      <stop offset="1" stop-color="#1D4437"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="40%" r="62%">
+      <stop offset="0" stop-color="#5A9A80" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#2F6B57" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="page" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFDF7"/>
+      <stop offset="1" stop-color="#F0E2CA"/>
+    </linearGradient>
+    <linearGradient id="planeTop" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F5A571"/>
+      <stop offset="1" stop-color="#DB7A48"/>
+    </linearGradient>
+    <linearGradient id="planeBottom" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#DB7A48"/>
+      <stop offset="1" stop-color="#B4572F"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#glow)"/>
+  <circle cx="512" cy="512" r="368" fill="#FFF8EC" opacity="0.045"/>
+
+  <ellipse cx="512" cy="716" rx="326" ry="42" fill="#102C24" opacity="0.34"/>
+
+  <path d="M512 470 C450 420 330 380 220 410 L180 680 C300 650 420 670 512 730 Z" fill="url(#page)"/>
+  <path d="M512 470 C574 420 694 380 804 410 L844 680 C724 650 604 670 512 730 Z" fill="url(#page)"/>
+
+  <path d="M180 680 C300 650 420 670 512 730 C604 670 724 650 844 680" fill="none" stroke="#D8B98C" stroke-width="16" stroke-linecap="round" opacity="0.72"/>
+  <path d="M512 480 L512 724" fill="none" stroke="#214B3D" stroke-width="10" stroke-linecap="round" opacity="0.92"/>
+
+  <g fill="none" stroke="#D6C3A3" stroke-width="9" stroke-linecap="round" opacity="0.9">
+    <path d="M250 470 C335 450 425 460 492 494"/>
+    <path d="M240 522 C330 502 425 512 492 546"/>
+    <path d="M230 574 C320 554 420 564 492 598"/>
+    <path d="M774 470 C689 450 599 460 532 494"/>
+    <path d="M784 522 C694 502 599 512 532 546"/>
+    <path d="M794 574 C704 554 604 564 532 598"/>
+  </g>
+
+  <path d="M750 230 L550 305 L640 350 Z" fill="url(#planeTop)"/>
+  <path d="M750 230 L640 350 L610 420 Z" fill="url(#planeBottom)"/>
+  <path d="M750 230 L640 350" fill="none" stroke="#F8C7A6" stroke-width="8" stroke-linecap="round" opacity="0.6"/>
+</svg>

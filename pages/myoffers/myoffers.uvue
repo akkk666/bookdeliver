@@ -1,0 +1,298 @@
+<template>
+  <view class="page">
+    <view class="head">
+      <view>
+        <text class="head-title">我的发布</text>
+        <text class="head-sub">共 {{ offers.length }} 本在书架里</text>
+      </view>
+    </view>
+
+    <view class="offer-list">
+      <view
+        v-for="offer in offers"
+        :key="offer._id"
+        class="offer-card"
+        @click="goBookDetail(offer.book_id)"
+      >
+        <view class="offer-top">
+          <text class="book-title">{{ offer.book_title }}</text>
+          <text class="status" :class="'status-' + offer.status">{{ offer.status }}</text>
+        </view>
+
+        <view class="price-row">
+          <text class="price">¥{{ offer.price }}</text>
+          <text class="condition">{{ offer.condition || '成色未填' }}</text>
+        </view>
+
+        <text class="time">发布于 {{ formatTime(offer.create_date) }}</text>
+
+        <view class="actions">
+          <view
+            v-if="offer.status === '在售'"
+            class="mini-btn ghost"
+            @click.stop="offShelf(offer._id)"
+          >下架</view>
+
+          <view
+            v-if="offer.status === '已下架'"
+            class="mini-btn primary"
+            @click.stop="reOnShelf(offer._id)"
+          >重新上架</view>
+
+          <text v-if="offer.status === '交易中'" class="tip">交易中，暂不可操作</text>
+          <text v-if="offer.status === '已售'" class="tip">已售出</text>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="offers.length === 0" class="empty">
+      <text class="empty-title">还没有发布过书</text>
+      <text class="empty-sub">回首页点“发布”，把第一本书放上来</text>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      offers: [],
+      userInfo: null
+    };
+  },
+  onShow() {
+    const info = uni.getStorageSync('userInfo');
+    if (!info) {
+      uni.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => {
+        uni.navigateTo({ url: '/pages/login/login' });
+      }, 800);
+      return;
+    }
+    this.userInfo = info;
+    this.loadOffers();
+  },
+  methods: {
+    loadOffers() {
+      uniCloud.callFunction({
+        name: 'offerServer',
+        data: {
+          action: 'myOffers',
+          data: { seller_id: this.userInfo._id }
+        },
+        success: (res) => {
+          if (res.result.code === 0) {
+            this.offers = res.result.data;
+          }
+        },
+        fail: (err) => {
+          console.error(err);
+        }
+      });
+    },
+    formatTime(ts: any): string {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const m = ('0' + (d.getMonth() + 1)).slice(-2);
+      const day = ('0' + d.getDate()).slice(-2);
+      const h = ('0' + d.getHours()).slice(-2);
+      const min = ('0' + d.getMinutes()).slice(-2);
+      return y + '-' + m + '-' + day + ' ' + h + ':' + min;
+    },
+    goBookDetail(id) {
+      uni.navigateTo({ url: '/pages/detail/detail?id=' + id });
+    },
+    offShelf(id) {
+      uni.showModal({
+        title: '确认下架',
+        content: '下架后买家将看不到这条报价',
+        success: (res) => {
+          if (res.confirm) this.updateOffer('offShelf', id);
+        }
+      });
+    },
+    reOnShelf(id) {
+      this.updateOffer('reOnShelf', id);
+    },
+    updateOffer(action, id) {
+      uniCloud.callFunction({
+        name: 'offerServer',
+        data: {
+          action,
+          id,
+          data: { operator_id: this.userInfo._id }
+        },
+        success: (res) => {
+          if (res.result.code === 0) {
+            uni.showToast({ title: res.result.msg });
+            this.loadOffers();
+          } else {
+            uni.showToast({ title: res.result.msg, icon: 'none' });
+          }
+        },
+        fail: (err) => {
+          console.error(err);
+        }
+      });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 34rpx 28rpx 60rpx;
+  background: #F7F4EE;
+}
+
+.head {
+  padding: 6rpx 4rpx 26rpx;
+}
+
+.head-title {
+  display: block;
+  color: #1F2A24;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.head-sub {
+  display: block;
+  margin-top: 8rpx;
+  color: #8F8679;
+  font-size: 23rpx;
+}
+
+.offer-card {
+  padding: 26rpx;
+  margin-bottom: 18rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.offer-top {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.book-title {
+  flex: 1;
+  color: #1F2A24;
+  font-size: 30rpx;
+  font-weight: 700;
+  margin-right: 16rpx;
+}
+
+.status {
+  padding: 6rpx 16rpx;
+  border-radius: 20rpx;
+  background: #F3EEE5;
+  color: #8D7C67;
+  font-size: 21rpx;
+}
+
+.status-在售 {
+  background: #E8F1EC;
+  color: #2F6B57;
+}
+
+.status-已下架 {
+  background: #F1EFEB;
+  color: #9A9185;
+}
+
+.status-交易中 {
+  background: #FFF2DF;
+  color: #B5762C;
+}
+
+.status-已售 {
+  background: #EDF4E8;
+  color: #4E7C3A;
+}
+
+.price-row {
+  margin-top: 16rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+}
+
+.price {
+  color: #D97745;
+  font-size: 34rpx;
+  font-weight: 700;
+}
+
+.condition {
+  margin-left: 14rpx;
+  color: #9A9185;
+  font-size: 22rpx;
+}
+
+.time {
+  display: block;
+  margin-top: 14rpx;
+  color: #B0A596;
+  font-size: 21rpx;
+}
+
+.actions {
+  margin-top: 18rpx;
+  padding-top: 18rpx;
+  border-top: 1px solid #F0EBE2;
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.mini-btn {
+  padding: 12rpx 28rpx;
+  margin-left: 14rpx;
+  border-radius: 32rpx;
+  font-size: 23rpx;
+}
+
+.mini-btn.primary {
+  background: #2F6B57;
+  color: #FFFDF8;
+}
+
+.mini-btn.ghost {
+  border: 1px solid #DDD4C7;
+  color: #7C7468;
+}
+
+.tip {
+  color: #A79C8C;
+  font-size: 22rpx;
+}
+
+.empty {
+  margin-top: 40rpx;
+  padding: 70rpx 30rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  color: #2F3A33;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 12rpx;
+  color: #9A9185;
+  font-size: 23rpx;
+}
+</style>

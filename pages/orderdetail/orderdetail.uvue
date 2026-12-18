@@ -1,0 +1,260 @@
+<template>
+  <view class="page" v-if="order">
+    <view class="status-card">
+      <text class="status-label">{{ order.status }}</text>
+      <text class="status-sub">订单状态</text>
+    </view>
+
+    <view class="card">
+      <text class="card-title">书籍信息</text>
+      <view class="row">
+        <text class="row-label">书名</text>
+        <text class="row-value">{{ order.book_title }}</text>
+      </view>
+      <view class="row">
+        <text class="row-label">成交价</text>
+        <text class="price">¥{{ order.price }}</text>
+      </view>
+      <view class="row">
+        <text class="row-label">成色</text>
+        <text class="row-value">{{ order.condition || '未填写' }}</text>
+      </view>
+    </view>
+
+    <view class="card">
+      <text class="card-title">交易双方</text>
+      <view class="row">
+        <text class="row-label">卖家</text>
+        <view class="person-value">
+          <user-avatar :src="sellerAvatarUrl" :name="order.seller_name" :size="44" />
+          <text class="row-value person-name">{{ order.seller_name }}</text>
+        </view>
+      </view>
+      <view class="row">
+        <text class="row-label">买家</text>
+        <view class="person-value">
+          <user-avatar :src="buyerAvatarUrl" :name="order.buyer_name" :size="44" />
+          <text class="row-value person-name">{{ order.buyer_name }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="card">
+      <text class="card-title">时间</text>
+      <view class="row">
+        <text class="row-label">下单时间</text>
+        <text class="row-value">{{ formatTime(order.create_date) }}</text>
+      </view>
+      <view class="row" v-if="order.pay_deadline">
+        <text class="row-label">支付截止</text>
+        <text class="row-value">{{ formatTime(order.pay_deadline) }}</text>
+      </view>
+      <view class="row" v-if="order.confirm_deadline">
+        <text class="row-label">确认截止</text>
+        <text class="row-value">{{ formatTime(order.confirm_deadline) }}</text>
+      </view>
+      <view class="row">
+        <text class="row-label">更新时间</text>
+        <text class="row-value">{{ formatTime(order.update_date) }}</text>
+      </view>
+    </view>
+
+    <view class="card" v-if="order.paid === true || order.paid === false || order.refund_status || order.expired_reason">
+      <text class="card-title">支付与售后</text>
+      <view class="row" v-if="order.paid === true || order.paid === false">
+        <text class="row-label">支付状态</text>
+        <text class="row-value">{{ order.paid ? '已支付' : '未支付' }}</text>
+      </view>
+      <view class="row" v-if="order.paid_date">
+        <text class="row-label">支付时间</text>
+        <text class="row-value">{{ formatTime(order.paid_date) }}</text>
+      </view>
+      <view class="row" v-if="order.refund_status">
+        <text class="row-label">退款状态</text>
+        <text class="row-value">{{ order.refund_status }}</text>
+      </view>
+      <view class="row" v-if="order.refund_status">
+        <text class="row-label">退款金额</text>
+        <text class="row-value">¥{{ order.refund_amount }}</text>
+      </view>
+      <view class="row" v-if="order.expired_reason">
+        <text class="row-label">失效原因</text>
+        <text class="row-value">{{ order.expired_reason }}</text>
+      </view>
+    </view>
+
+    <text class="order-id">订单编号：{{ order._id }}</text>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      orderId: '',
+      order: null,
+      userInfo: null,
+      sellerAvatarUrl: '',
+      buyerAvatarUrl: ''
+    };
+  },
+  onLoad(options) {
+    this.orderId = options.id || '';
+    const info = uni.getStorageSync('userInfo');
+    if (!info) {
+      uni.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => uni.navigateTo({ url: '/pages/login/login' }), 800);
+      return;
+    }
+    this.userInfo = info;
+    this.loadDetail();
+  },
+  methods: {
+    loadDetail() {
+      uniCloud.callFunction({
+        name: 'orderServer',
+        data: {
+          action: 'detail',
+          id: this.orderId,
+          data: { operator_id: this.userInfo._id }
+        },
+        success: async (res) => {
+          if (res.result.code === 0) {
+            const order = res.result.data;
+            const fileIds: string[] = [];
+            if (order.seller_avatar) fileIds.push(order.seller_avatar);
+            if (order.buyer_avatar && fileIds.indexOf(order.buyer_avatar) < 0) fileIds.push(order.buyer_avatar);
+            const urlMap: any = {};
+            if (fileIds.length > 0) {
+              try {
+                const urlRes = await uniCloud.getTempFileURL({ fileList: fileIds });
+                (urlRes.fileList || []).forEach((f: any) => {
+                  if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL;
+                });
+              } catch (e) {
+                console.error('转换交易双方头像失败', e);
+              }
+            }
+            this.sellerAvatarUrl = order.seller_avatar && urlMap[order.seller_avatar] ? urlMap[order.seller_avatar] : '';
+            this.buyerAvatarUrl = order.buyer_avatar && urlMap[order.buyer_avatar] ? urlMap[order.buyer_avatar] : '';
+            this.order = order;
+          } else {
+            uni.showToast({ title: res.result.msg, icon: 'none' });
+          }
+        },
+        fail: (err) => {
+          console.error(err);
+        }
+      });
+    },
+    formatTime(ts: any): string {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const m = ('0' + (d.getMonth() + 1)).slice(-2);
+      const day = ('0' + d.getDate()).slice(-2);
+      const h = ('0' + d.getHours()).slice(-2);
+      const min = ('0' + d.getMinutes()).slice(-2);
+      return y + '-' + m + '-' + day + ' ' + h + ':' + min;
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 32rpx 28rpx 60rpx;
+  background: #F7F4EE;
+}
+
+.status-card {
+  padding: 48rpx 32rpx;
+  background: linear-gradient(145deg, #234E40 0%, #2F6B57 100%);
+  border-radius: 30rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: 0 16rpx 36rpx rgba(35, 78, 64, 0.18);
+}
+
+.status-label {
+  color: #FFF9EE;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.status-sub {
+  margin-top: 10rpx;
+  color: rgba(255, 249, 238, 0.65);
+  font-size: 22rpx;
+}
+
+.card {
+  margin-top: 20rpx;
+  padding: 26rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.card-title {
+  display: block;
+  margin-bottom: 8rpx;
+  color: #1F2A24;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+
+.row {
+  padding: 18rpx 0;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 1px solid #F3EEE5;
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row-label {
+  color: #9A9185;
+  font-size: 23rpx;
+}
+
+.row-value {
+  max-width: 68%;
+  text-align: right;
+  color: #3C463F;
+  font-size: 24rpx;
+  line-height: 34rpx;
+}
+
+.person-value {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.person-name {
+  margin-left: 10rpx;
+  max-width: none;
+  text-align: left;
+}
+
+.price {
+  color: #D97745;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.order-id {
+  display: block;
+  margin-top: 26rpx;
+  text-align: center;
+  color: #B4A899;
+  font-size: 20rpx;
+}
+</style>

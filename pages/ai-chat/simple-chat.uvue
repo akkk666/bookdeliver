@@ -1,0 +1,192 @@
+<template>
+  <view class="page">
+    <view class="chat-head">
+      <text class="chat-title">书递 AI</text>
+      <text class="chat-sub">找书、比价、问教材，都可以聊</text>
+    </view>
+
+    <scroll-view class="list" scroll-y :scroll-top="scrollTop">
+      <view
+        v-for="(m, i) in chatList"
+        :key="i"
+        class="message-row"
+        :class="m.role"
+      >
+        <view class="bubble" :class="m.role">{{ m.content }}</view>
+      </view>
+      <view v-if="loading" class="message-row assistant">
+        <view class="bubble assistant typing">正在想...</view>
+      </view>
+    </scroll-view>
+
+    <view class="bar">
+      <input
+        v-model="input"
+        class="input"
+        placeholder="问点什么..."
+        confirm-type="send"
+        @confirm="send"
+      />
+      <view class="send-btn" @click="send">发送</view>
+    </view>
+  </view>
+</template>
+
+<script setup>
+import { ref, computed } from 'vue'
+
+const input = ref('')
+const loading = ref(false)
+const scrollTop = ref(0)
+
+// 对话历史由云函数代理转发，前端不保存任何 API Key。
+const messages = ref([])
+const chatList = computed(() => messages.value)
+
+const toBottom = () => setTimeout(() => { scrollTop.value += 100000 }, 50)
+
+const send = () => {
+  const text = input.value.trim()
+  if (!text || loading.value) return
+
+  messages.value.push({ role: 'user', content: text })
+  input.value = ''
+  loading.value = true
+  toBottom()
+
+  uniCloud.callFunction({
+    name: 'aiServer',
+    data: {
+      action: 'chat',
+      data: { messages: messages.value }
+    },
+    success: (res) => {
+      loading.value = false
+      const result = res.result || {}
+      if (result.code === 0 && result.data && result.data.content) {
+        messages.value.push({ role: 'assistant', content: result.data.content })
+      } else {
+        messages.value.push({ role: 'assistant', content: result.msg || 'AI 服务暂时不可用，请稍后重试' })
+      }
+      toBottom()
+    },
+    fail: (err) => {
+      loading.value = false
+      console.error('AI 请求失败', err)
+      messages.value.push({ role: 'assistant', content: '网络失败，请稍后重试' })
+      toBottom()
+    }
+  })
+}
+</script>
+
+<style>
+.page {
+  height: 100vh;
+  background: #F7F4EE;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-head {
+  padding: 26rpx 32rpx 20rpx;
+  background: #F7F4EE;
+  border-bottom: 1px solid #ECE5DA;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-title {
+  color: #1F2A24;
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.chat-sub {
+  margin-top: 6rpx;
+  color: #9A9185;
+  font-size: 22rpx;
+}
+
+.list {
+  height: calc(100vh - 260rpx);
+  padding: 24rpx 28rpx;
+  box-sizing: border-box;
+}
+
+.message-row {
+  display: flex;
+  flex-direction: row;
+  margin-bottom: 18rpx;
+}
+
+.message-row.user {
+  justify-content: flex-end;
+}
+
+.message-row.assistant {
+  justify-content: flex-start;
+}
+
+.bubble {
+  max-width: 78%;
+  padding: 20rpx 24rpx;
+  border-radius: 22rpx;
+  font-size: 26rpx;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.bubble.user {
+  background: #2F6B57;
+  color: #FFFDF8;
+  border-bottom-right-radius: 6rpx;
+}
+
+.bubble.assistant {
+  background: #FFFFFF;
+  color: #2F3A33;
+  border: 1px solid #EFE8DD;
+  border-bottom-left-radius: 6rpx;
+}
+
+.bubble.typing {
+  color: #9A9185;
+}
+
+.bar {
+  height: 116rpx;
+  padding: 12rpx 24rpx;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  border-top: 1px solid #ECE5DA;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.input {
+  flex: 1;
+  height: 80rpx;
+  padding: 0 26rpx;
+  background: #F7F4EE;
+  border: 1px solid #ECE5DA;
+  border-radius: 40rpx;
+  color: #1F2A24;
+  font-size: 26rpx;
+}
+
+.send-btn {
+  width: 116rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  margin-left: 16rpx;
+  text-align: center;
+  border-radius: 36rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+</style>

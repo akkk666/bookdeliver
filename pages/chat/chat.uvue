@@ -1,0 +1,352 @@
+<template>
+  <view class="page">
+    <view class="chat-head">
+      <view class="chat-peer-row">
+        <user-avatar :src="peerAvatarUrl" :name="peerName" :size="72" />
+        <view class="chat-peer-info">
+          <text class="chat-peer">{{ peerName }}</text>
+          <text class="chat-sub">{{ bookTitle }} · ¥{{ offerPrice }}</text>
+        </view>
+      </view>
+    </view>
+
+    <scroll-view class="list" scroll-y :scroll-top="scrollTop">
+      <view v-if="messages.length === 0" class="empty">
+        <text class="empty-title">还没有消息</text>
+        <text class="empty-sub">发送第一条消息，问问卖家吧</text>
+      </view>
+      <view
+        v-for="m in messages"
+        :key="m._id"
+        class="message-row"
+        :class="m.sender_id === myId ? 'mine' : 'theirs'"
+      >
+        <view class="message-content" :class="m.sender_id === myId ? 'mine' : 'theirs'">
+          <view class="bubble" :class="m.sender_id === myId ? 'mine' : 'theirs'">{{ m.content }}</view>
+          <text class="msg-time">{{ formatTime(m.create_date) }}</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="bar">
+      <input
+        v-model="input"
+        class="input"
+        placeholder="输入消息..."
+        confirm-type="send"
+        @confirm="send"
+      />
+      <view class="send-btn" :class="{ disabled: sending }" @click="send">
+        {{ sending ? '发送中' : '发送' }}
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      offerId: '',
+      peerId: '',
+      userInfo: null,
+      myId: '',
+      messages: [],
+      peerName: '对方',
+      peerAvatarUrl: '',
+      bookTitle: '',
+      offerPrice: '',
+      input: '',
+      sending: false,
+      scrollTop: 0
+    };
+  },
+  onLoad(options) {
+    this.offerId = options.offer_id || '';
+    this.peerId = options.peer_id || '';
+  },
+  onShow() {
+    const info = uni.getStorageSync('userInfo');
+    if (!info) {
+      uni.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => {
+        uni.navigateTo({ url: '/pages/login/login' });
+      }, 800);
+      return;
+    }
+    this.userInfo = info;
+    this.myId = info._id;
+    this.loadConversation();
+  },
+  methods: {
+    loadConversation() {
+      if (!this.offerId || !this.peerId) return;
+      uniCloud.callFunction({
+        name: 'chatServer',
+        data: {
+          action: 'conversation',
+          data: {
+            user_id: this.myId,
+            peer_id: this.peerId,
+            offer_id: this.offerId
+          }
+        },
+        success: async (res) => {
+          if (res.result && res.result.code === 0 && res.result.data) {
+            const data = res.result.data;
+            this.messages = data.messages || [];
+            if (data.peer) {
+              this.peerName = data.peer.nickname || data.peer.account || '对方';
+              uni.setNavigationBarTitle({ title: this.peerName });
+              if (data.peer.avatar) {
+                try {
+                  const urlRes = await uniCloud.getTempFileURL({ fileList: [data.peer.avatar] });
+                  if (urlRes.fileList && urlRes.fileList.length > 0) {
+                    this.peerAvatarUrl = urlRes.fileList[0].tempFileURL || '';
+                  } else {
+                    this.peerAvatarUrl = '';
+                  }
+                } catch (e) {
+                  console.error('转换私信头像失败', e);
+                  this.peerAvatarUrl = '';
+                }
+              } else {
+                this.peerAvatarUrl = '';
+              }
+            }
+            if (data.book) {
+              this.bookTitle = data.book.title || '';
+            }
+            if (data.offer) {
+              this.offerPrice = data.offer.price || '';
+            }
+            this.toBottom();
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '加载对话失败',
+              icon: 'none'
+            });
+          }
+        },
+        fail: (err) => {
+          console.error('加载对话失败', err);
+          uni.showToast({ title: '加载对话失败', icon: 'none' });
+        }
+      });
+    },
+    send() {
+      const content = this.input.trim();
+      if (!content || this.sending) return;
+      if (!this.offerId || !this.peerId) {
+        uni.showToast({ title: '会话信息不完整', icon: 'none' });
+        return;
+      }
+      this.sending = true;
+      uniCloud.callFunction({
+        name: 'chatServer',
+        data: {
+          action: 'send',
+          data: {
+            sender_id: this.myId,
+            receiver_id: this.peerId,
+            offer_id: this.offerId,
+            content: content
+          }
+        },
+        success: (res) => {
+          this.sending = false;
+          if (res.result && res.result.code === 0) {
+            this.input = '';
+            this.loadConversation();
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '发送失败',
+              icon: 'none'
+            });
+          }
+        },
+        fail: (err) => {
+          this.sending = false;
+          console.error('发送消息失败', err);
+          uni.showToast({ title: '发送失败', icon: 'none' });
+        }
+      });
+    },
+    toBottom() {
+      setTimeout(() => {
+        this.scrollTop += 100000;
+      }, 50);
+    },
+    formatTime(ts: any): string {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const m = ('0' + (d.getMonth() + 1)).slice(-2);
+      const day = ('0' + d.getDate()).slice(-2);
+      const h = ('0' + d.getHours()).slice(-2);
+      const min = ('0' + d.getMinutes()).slice(-2);
+      return m + '-' + day + ' ' + h + ':' + min;
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  height: 100vh;
+  background: #F7F4EE;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-head {
+  padding: 26rpx 32rpx 20rpx;
+  background: #F7F4EE;
+  border-bottom: 1px solid #ECE5DA;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-peer-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.chat-peer-info {
+  margin-left: 16rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-peer {
+  color: #1F2A24;
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.chat-sub {
+  margin-top: 6rpx;
+  color: #9A9185;
+  font-size: 22rpx;
+}
+
+.list {
+  height: calc(100vh - 260rpx);
+  padding: 24rpx 28rpx;
+  box-sizing: border-box;
+}
+
+.empty {
+  margin-top: 80rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  color: #6F776F;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 10rpx;
+  color: #A79C8C;
+  font-size: 22rpx;
+}
+
+.message-row {
+  display: flex;
+  flex-direction: row;
+  margin-bottom: 18rpx;
+}
+
+.message-row.mine {
+  justify-content: flex-end;
+}
+
+.message-row.theirs {
+  justify-content: flex-start;
+}
+
+.message-content {
+  max-width: 78%;
+  display: flex;
+  flex-direction: column;
+}
+
+.message-content.mine {
+  align-items: flex-end;
+}
+
+.message-content.theirs {
+  align-items: flex-start;
+}
+
+.bubble {
+  padding: 18rpx 22rpx;
+  border-radius: 20rpx;
+  font-size: 26rpx;
+  line-height: 38rpx;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.bubble.mine {
+  background: #2F6B57;
+  color: #FFFDF8;
+  border-bottom-right-radius: 6rpx;
+}
+
+.bubble.theirs {
+  background: #FFFFFF;
+  color: #2F3A33;
+  border: 1px solid #EFE8DD;
+  border-bottom-left-radius: 6rpx;
+}
+
+.msg-time {
+  margin-top: 6rpx;
+  color: #B0A596;
+  font-size: 19rpx;
+}
+
+.bar {
+  height: 116rpx;
+  padding: 12rpx 24rpx;
+  box-sizing: border-box;
+  background: #FFFFFF;
+  border-top: 1px solid #ECE5DA;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.input {
+  flex: 1;
+  height: 80rpx;
+  padding: 0 26rpx;
+  background: #F7F4EE;
+  border: 1px solid #ECE5DA;
+  border-radius: 40rpx;
+  color: #1F2A24;
+  font-size: 26rpx;
+}
+
+.send-btn {
+  width: 126rpx;
+  height: 72rpx;
+  line-height: 72rpx;
+  margin-left: 16rpx;
+  text-align: center;
+  border-radius: 36rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.send-btn.disabled {
+  opacity: 0.55;
+}
+</style>

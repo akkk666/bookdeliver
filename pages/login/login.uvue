@@ -1,0 +1,233 @@
+<template>
+  <view class="page">
+    <view class="brand-panel">
+      <view class="brand-row">
+        <view class="brand-icon-wrap">
+          <image
+            src="/static/app-icon/shudi-icon-512.png"
+            mode="aspectFill"
+            class="brand-icon"
+          />
+        </view>
+        <view class="brand-text">
+          <text class="logo">书递</text>
+          <text class="tagline">把闲置的书，交给下一位同学</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="form-card">
+      <text class="form-title">欢迎回来</text>
+      <text class="form-sub">登录后继续你的校园书架</text>
+
+      <view class="field">
+        <text class="field-label">账号</text>
+        <input
+          v-model="account"
+          class="field-input"
+          placeholder="手机号 / 学号"
+        />
+      </view>
+      <view class="field">
+        <text class="field-label">密码</text>
+        <input
+          v-model="password"
+          class="field-input"
+          type="password"
+          placeholder="请输入密码"
+        />
+      </view>
+
+      <view class="primary-btn" @click="login">登录</view>
+
+      <view class="hint" @click="goRegister">
+        还没有账号？<text class="hint-link">去注册</text>
+      </view>
+    </view>
+
+    <text class="footer">书递 · 校园二手书交易</text>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      account: '',
+      password: ''
+    };
+  },
+  methods: {
+    login() {
+      if (!this.account || !this.password) {
+        uni.showToast({ title: '请填写账号和密码', icon: 'none' });
+        return;
+      }
+      uniCloud.callFunction({
+        name: 'userServer',
+        data: { action: 'login', data: { account: this.account, password: this.password } },
+        success: (res) => {
+          if (res.result.code === 0) {
+            uni.setStorageSync('userInfo', res.result.data);
+            uni.showToast({ title: '登录成功' });
+            setTimeout(() => uni.navigateBack(), 800);
+          } else {
+            uni.showToast({ title: res.result.msg, icon: 'none' });
+          }
+        },
+        fail: (err) => {
+          console.error(err);
+          uni.showToast({ title: '调用失败', icon: 'none' });
+        }
+      });
+    },
+    goRegister() {
+      uni.navigateTo({ url: '/pages/register/register' });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  background: #F7F4EE;
+  position: relative;
+  padding-bottom: 60rpx;
+}
+
+.brand-panel {
+  height: 430rpx;
+  padding: 90rpx 48rpx 0;
+  background: linear-gradient(145deg, #234E40 0%, #2F6B57 100%);
+  border-radius: 0 0 56rpx 56rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.brand-icon-wrap {
+  width: 118rpx;
+  height: 118rpx;
+  flex-shrink: 0;
+  margin-right: 22rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 4rpx solid rgba(255, 249, 238, 0.86);
+  background: #2F6B57;
+  box-shadow: 0 10rpx 24rpx rgba(16, 36, 28, 0.26);
+}
+
+.brand-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 50%;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.logo {
+  color: #FFF9EE;
+  font-size: 64rpx;
+  font-weight: 700;
+  letter-spacing: 6rpx;
+}
+
+.tagline {
+  margin-top: 18rpx;
+  color: rgba(255, 249, 238, 0.7);
+  font-size: 24rpx;
+  line-height: 38rpx;
+}
+
+.form-card {
+  margin: -120rpx 36rpx 0;
+  padding: 44rpx 36rpx 36rpx;
+  background: #FFFFFF;
+  border-radius: 32rpx;
+  box-shadow: 0 18rpx 50rpx rgba(52, 43, 33, 0.1);
+}
+
+.form-title {
+  display: block;
+  color: #1F2A24;
+  font-size: 42rpx;
+  font-weight: 700;
+}
+
+.form-sub {
+  display: block;
+  margin-top: 10rpx;
+  margin-bottom: 22rpx;
+  color: #9A9185;
+  font-size: 23rpx;
+}
+
+.field {
+  margin-top: 24rpx;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 10rpx;
+  color: #4B554E;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.field-input {
+  height: 88rpx;
+  padding: 0 24rpx;
+  background: #F8F5EF;
+  border: 1px solid #EFE8DD;
+  border-radius: 18rpx;
+  color: #1F2A24;
+  font-size: 27rpx;
+}
+
+.primary-btn {
+  height: 90rpx;
+  line-height: 90rpx;
+  margin-top: 38rpx;
+  text-align: center;
+  border-radius: 20rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 29rpx;
+  font-weight: 600;
+  box-shadow: 0 12rpx 24rpx rgba(47, 107, 87, 0.2);
+}
+
+.hint {
+  margin-top: 28rpx;
+  text-align: center;
+  color: #9A9185;
+  font-size: 23rpx;
+}
+
+.hint-link {
+  color: #2F6B57;
+  font-weight: 600;
+  margin-left: 4rpx;
+}
+
+.footer {
+  display: block;
+  margin-top: 48rpx;
+  text-align: center;
+  color: #B3A99B;
+  font-size: 21rpx;
+  letter-spacing: 1rpx;
+}
+</style>

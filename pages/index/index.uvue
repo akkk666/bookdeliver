@@ -1,0 +1,663 @@
+<template>
+  <view class="page">
+    <view class="hero">
+      <view class="hero-top">
+        <view class="brand-lockup">
+          <view class="brand-icon-wrap">
+            <image
+              src="/static/app-icon/shudi-icon-512.png"
+              mode="aspectFill"
+              class="brand-icon"
+            />
+          </view>
+          <view class="brand-wrap">
+            <text class="brand">书递</text>
+            <text class="brand-sub">校园二手书 · 让知识继续流动</text>
+          </view>
+        </view>
+        <view class="user-pill" @click="goMine">
+          {{ userInfo ? userInfo.nickname : '登录 / 注册' }}
+        </view>
+      </view>
+
+      <view class="hero-tools">
+        <view class="hero-tool" @click="goMessages">
+          <text class="hero-tool-label">消息</text>
+          <text v-if="unreadCount > 0" class="hero-badge">{{ unreadCount > 99 ? '99+' : unreadCount }}</text>
+        </view>
+        <view class="hero-tool" @click="goCart">
+          <text class="hero-tool-label">购物车</text>
+          <text v-if="cartCount > 0" class="hero-badge">{{ cartCount }}</text>
+        </view>
+      </view>
+
+      <view class="search-box">
+        <text class="search-icon">搜</text>
+        <input
+          v-model="keyword"
+          class="search-input"
+          placeholder="搜书名、作者或关键词"
+          confirm-type="search"
+          @confirm="loadBooks(true)"
+        />
+        <view class="search-btn" @click="loadBooks(true)">搜索</view>
+      </view>
+
+      <view class="chips">
+        <text
+          v-for="cat in categories"
+          :key="cat"
+          class="chip"
+          :class="{ active: category === cat }"
+          @click="selectCategory(cat)"
+        >{{ cat }}</text>
+      </view>
+    </view>
+
+    <view class="section-head">
+      <view class="section-title">
+        <view class="title-bar"></view>
+        <text>在售好书</text>
+      </view>
+      <text class="section-note" @click="goPublish">＋ 发布</text>
+    </view>
+
+    <view class="book-list">
+      <view
+        v-for="book in books"
+        :key="book._id"
+        class="book-card"
+        @click="goDetail(book._id)"
+      >
+        <image
+          v-if="book.cover"
+          :src="book.cover"
+          mode="aspectFill"
+          class="book-cover"
+        />
+        <view v-else class="book-cover cover-empty">
+          <text>书</text>
+        </view>
+
+        <view class="book-main">
+          <text class="book-title">{{ book.title }}</text>
+          <text class="book-meta">{{ book.author || '佚名' }} · {{ book.category || '其他' }}</text>
+          <view class="book-bottom">
+            <view v-if="book.offer_count > 0" class="price-wrap">
+              <text class="price">¥{{ book.min_price }}</text>
+              <text class="price-unit">起</text>
+            </view>
+            <text v-else class="no-offer">暂无报价</text>
+            <text class="seller-count">{{ book.offer_count || 0 }} 位卖家</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="books.length === 0" class="empty">
+      <text class="empty-title">书架还空着</text>
+      <text class="empty-sub">成为第一个在这里放书的人吧</text>
+      <view class="empty-btn" @click="goPublish">去发布</view>
+    </view>
+
+    <view
+      v-if="books.length > 0"
+      class="load-more"
+      @click="loadMore"
+    >{{ books.length < total ? '加载更多' : '已经到底了' }}</view>
+
+    <view class="ai-fab" @click="goAIChat">
+      <text class="ai-text">AI</text>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      userInfo: null,
+      books: [],
+      keyword: '',
+      category: '全部',
+      categories: ['全部', '教材', '考研', '四六级', '课外'],
+      minPrice: null,
+      maxPrice: null,
+      page: 1,
+      pageSize: 10,
+      total: 0,
+      loading: false,
+      unreadCount: 0,
+      cartCount: 0
+    };
+  },
+  onShow() {
+    this.userInfo = uni.getStorageSync('userInfo') || null;
+    this.loadBooks(true);
+    this.loadCartCount();
+    this.loadUnreadCount();
+  },
+  methods: {
+    loadBooks(reset) {
+      if (reset) {
+        this.page = 1;
+        this.books = [];
+      }
+      if (this.loading) return;
+      this.loading = true;
+
+      uniCloud.callFunction({
+        name: 'bookServer',
+        data: {
+          action: 'list',
+          data: {
+            keyword: this.keyword,
+            category: this.category === '全部' ? '' : this.category,
+            minPrice: this.minPrice,
+            maxPrice: this.maxPrice,
+            sortBy: 'newest',
+            page: this.page,
+            pageSize: this.pageSize
+          }
+        },
+        success: async (res) => {
+          this.loading = false;
+          if (res.result.code !== 0) return;
+
+          const r = res.result.data;
+          const covers = r.list.filter((b: any) => b.cover).map((b: any) => b.cover);
+          if (covers.length > 0) {
+            try {
+              const urlRes = await uniCloud.getTempFileURL({ fileList: covers });
+              const urlMap: any = {};
+              (urlRes.fileList || []).forEach((f: any) => {
+                if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL;
+              });
+              r.list.forEach((b: any) => {
+                if (b.cover && urlMap[b.cover]) b.cover = urlMap[b.cover];
+              });
+            } catch (e) {
+              console.error('转换封面失败：', e);
+            }
+          }
+
+          this.books = reset ? r.list : this.books.concat(r.list);
+          this.total = r.total;
+        },
+        fail: (err) => {
+          this.loading = false;
+          console.error(err);
+        }
+      });
+    },
+
+    loadCartCount() {
+      if (!this.userInfo) {
+        this.cartCount = 0;
+        return;
+      }
+      uniCloud.callFunction({
+        name: 'cartServer',
+        data: {
+          action: 'count',
+          data: { user_id: this.userInfo._id }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0 && res.result.data) {
+            this.cartCount = res.result.data.count || 0;
+          }
+        },
+        fail: (err) => {
+          this.cartCount = 0;
+        }
+      });
+    },
+    loadUnreadCount() {
+      if (!this.userInfo) {
+        this.unreadCount = 0;
+        return;
+      }
+      uniCloud.callFunction({
+        name: 'messageServer',
+        data: {
+          action: 'unreadCount',
+          data: { user_id: this.userInfo._id }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0 && res.result.data) {
+            this.unreadCount = res.result.data.count || 0;
+          }
+        },
+        fail: (err) => {
+          this.unreadCount = 0;
+        }
+      });
+    },
+    goMessages() {
+      if (!this.userInfo) {
+        uni.showToast({ title: '请先登录', icon: 'none' });
+        setTimeout(() => {
+          uni.navigateTo({ url: '/pages/login/login' });
+        }, 800);
+        return;
+      }
+      uni.navigateTo({ url: '/pages/messages/messages' });
+    },
+    goCart() {
+      if (!this.userInfo) {
+        uni.showToast({ title: '请先登录', icon: 'none' });
+        setTimeout(() => {
+          uni.navigateTo({ url: '/pages/login/login' });
+        }, 800);
+        return;
+      }
+      uni.navigateTo({ url: '/pages/cart/cart' });
+    },
+    goPublish() {
+      uni.navigateTo({ url: '/pages/publish/publish' });
+    },
+    goDetail(id) {
+      uni.navigateTo({ url: '/pages/detail/detail?id=' + id });
+    },
+    goLogin() {
+      if (this.userInfo) {
+        uni.removeStorageSync('userInfo');
+        this.userInfo = null;
+        uni.showToast({ title: '已退出' });
+      } else {
+        uni.navigateTo({ url: '/pages/login/login' });
+      }
+    },
+    goMine() {
+      if (this.userInfo) {
+        uni.navigateTo({ url: '/pages/mine/mine' });
+      } else {
+        uni.navigateTo({ url: '/pages/login/login' });
+      }
+    },
+    selectCategory(cat) {
+      this.category = cat;
+      this.loadBooks(true);
+    },
+    loadMore() {
+      if (this.books.length >= this.total) return;
+      this.page++;
+      this.loadBooks(false);
+    },
+    goAIChat() {
+      uni.navigateTo({ url: '/pages/ai-chat/simple-chat' });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  background: #F7F4EE;
+  padding-bottom: 60rpx;
+}
+
+.hero {
+  padding: 52rpx 32rpx 34rpx;
+  background: linear-gradient(145deg, #234E40 0%, #2F6B57 100%);
+  border-radius: 0 0 44rpx 44rpx;
+}
+
+.hero-top {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.hero-tools {
+  margin-top: 22rpx;
+  display: flex;
+  flex-direction: row;
+}
+
+.hero-tool {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 10rpx 22rpx;
+  margin-right: 14rpx;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 30rpx;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.hero-tool-label {
+  color: rgba(255, 249, 238, 0.88);
+  font-size: 22rpx;
+}
+
+.hero-badge {
+  margin-left: 10rpx;
+  min-width: 28rpx;
+  height: 28rpx;
+  line-height: 28rpx;
+  padding: 0 8rpx;
+  text-align: center;
+  border-radius: 14rpx;
+  background: #E7B46A;
+  color: #26332C;
+  font-size: 18rpx;
+  font-weight: 700;
+}
+
+.brand-lockup {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+}
+
+.brand-icon-wrap {
+  width: 96rpx;
+  height: 96rpx;
+  flex-shrink: 0;
+  margin-right: 20rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 4rpx solid rgba(255, 249, 238, 0.86);
+  background: #2F6B57;
+  box-shadow: 0 8rpx 20rpx rgba(16, 36, 28, 0.26);
+}
+
+.brand-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 50%;
+}
+
+.brand-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.brand {
+  color: #FFF9EE;
+  font-size: 54rpx;
+  font-weight: 700;
+  letter-spacing: 4rpx;
+}
+
+.brand-sub {
+  color: rgba(255, 249, 238, 0.7);
+  font-size: 22rpx;
+  margin-top: 8rpx;
+}
+
+.user-pill {
+  max-width: 240rpx;
+  padding: 12rpx 22rpx;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 40rpx;
+  color: #FFF9EE;
+  font-size: 22rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.search-box {
+  height: 84rpx;
+  margin-top: 34rpx;
+  padding: 0 8rpx 0 22rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  background: #FFFDF8;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 24rpx rgba(18, 38, 30, 0.16);
+}
+
+.search-icon {
+  width: 44rpx;
+  height: 44rpx;
+  line-height: 44rpx;
+  text-align: center;
+  border-radius: 50%;
+  background: #EAF1EC;
+  color: #2F6B57;
+  font-size: 20rpx;
+  font-weight: 700;
+}
+
+.search-input {
+  flex: 1;
+  height: 84rpx;
+  padding-left: 16rpx;
+  font-size: 26rpx;
+  color: #1F2A24;
+}
+
+.search-btn {
+  width: 104rpx;
+  height: 64rpx;
+  line-height: 64rpx;
+  text-align: center;
+  border-radius: 18rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.chips {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  margin-top: 22rpx;
+}
+
+.chip {
+  padding: 10rpx 22rpx;
+  margin: 0 14rpx 10rpx 0;
+  border-radius: 30rpx;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: rgba(255, 249, 238, 0.78);
+  font-size: 22rpx;
+}
+
+.chip.active {
+  background: #E7B46A;
+  border-color: #E7B46A;
+  color: #2B352F;
+  font-weight: 600;
+}
+
+.section-head {
+  padding: 34rpx 32rpx 18rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.section-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  font-size: 31rpx;
+  font-weight: 700;
+  color: #1F2A24;
+}
+
+.title-bar {
+  width: 8rpx;
+  height: 30rpx;
+  margin-right: 14rpx;
+  border-radius: 8rpx;
+  background: #D97745;
+}
+
+.section-note {
+  color: #2F6B57;
+  font-size: 24rpx;
+  font-weight: 600;
+}
+
+.book-list {
+  padding: 0 28rpx;
+}
+
+.book-card {
+  display: flex;
+  flex-direction: row;
+  padding: 24rpx;
+  margin-bottom: 20rpx;
+  background: #FFFFFF;
+  border-radius: 26rpx;
+  box-shadow: 0 12rpx 30rpx rgba(54, 45, 35, 0.06);
+}
+
+.book-cover {
+  width: 150rpx;
+  height: 200rpx;
+  border-radius: 18rpx;
+  margin-right: 24rpx;
+  flex-shrink: 0;
+  background: #EFE9DE;
+}
+
+.cover-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #B7AB99;
+  font-size: 48rpx;
+  font-weight: 700;
+}
+
+.book-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+
+.book-title {
+  color: #1F2A24;
+  font-size: 30rpx;
+  font-weight: 700;
+  line-height: 42rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.book-meta {
+  margin-top: 10rpx;
+  color: #8A8175;
+  font-size: 23rpx;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.book-bottom {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-end;
+  margin-top: 18rpx;
+}
+
+.price-wrap {
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+}
+
+.price {
+  color: #D97745;
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.price-unit {
+  margin-left: 4rpx;
+  color: #B08A72;
+  font-size: 20rpx;
+}
+
+.no-offer {
+  color: #A39A8D;
+  font-size: 23rpx;
+}
+
+.seller-count {
+  color: #9A9185;
+  font-size: 21rpx;
+}
+
+.empty {
+  margin: 70rpx 40rpx;
+  padding: 60rpx 30rpx;
+  background: #FFFFFF;
+  border-radius: 28rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-shadow: 0 12rpx 30rpx rgba(54, 45, 35, 0.05);
+}
+
+.empty-title {
+  color: #2F3A33;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.empty-sub {
+  margin-top: 12rpx;
+  color: #9A9185;
+  font-size: 24rpx;
+}
+
+.empty-btn {
+  margin-top: 30rpx;
+  padding: 16rpx 44rpx;
+  border-radius: 36rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 25rpx;
+  font-weight: 600;
+}
+
+.load-more {
+  margin: 20rpx 32rpx 0;
+  padding: 24rpx 0;
+  text-align: center;
+  color: #8D8579;
+  font-size: 24rpx;
+}
+
+.ai-fab {
+  position: fixed;
+  right: 34rpx;
+  bottom: 64rpx;
+  width: 92rpx;
+  height: 92rpx;
+  border-radius: 50%;
+  background: #234E40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 14rpx 30rpx rgba(35, 78, 64, 0.3);
+  z-index: 99;
+}
+
+.ai-text {
+  color: #F6E7C8;
+  font-size: 25rpx;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+}
+</style>

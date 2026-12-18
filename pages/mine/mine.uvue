@@ -1,0 +1,369 @@
+<template>
+  <view class="page">
+    <view v-if="userInfo" class="content">
+      <view class="profile-card">
+        <view class="avatar-wrap" @click="chooseAvatar">
+          <user-avatar
+            :src="avatarUrl"
+            :name="userInfo.nickname"
+            :size="112"
+            bg-color="rgba(255, 249, 238, 0.16)"
+            text-color="#FFF9EE"
+            border-color="rgba(255, 249, 238, 0.3)"
+          />
+        </view>
+        <view class="profile-info">
+          <text class="nickname">{{ userInfo.nickname }}</text>
+          <text class="profile-meta">{{ userInfo.gender }} · {{ userInfo.account }}</text>
+          <text class="avatar-edit" @click.stop="chooseAvatar">{{ uploading ? '上传中...' : '更换头像' }}</text>
+        </view>
+      </view>
+
+      <view class="quick-grid">
+        <view class="quick-card" @click="goMyOffers">
+          <text class="quick-icon">书</text>
+          <text class="quick-label">我的发布</text>
+          <text class="quick-sub">管理书架</text>
+        </view>
+        <view class="quick-card" @click="goOrders">
+          <text class="quick-icon">单</text>
+          <text class="quick-label">我的订单</text>
+          <text class="quick-sub">买与卖</text>
+        </view>
+        <view class="quick-card" @click="goFavorites">
+          <text class="quick-icon">藏</text>
+          <text class="quick-label">我的收藏</text>
+          <text class="quick-sub">留意书价</text>
+        </view>
+      </view>
+
+      <view class="menu-card">
+        <view class="menu-row" @click="goOrders">
+          <view class="menu-left">
+            <text class="menu-dot"></text>
+            <text class="menu-text">全部订单</text>
+          </view>
+          <text class="arrow">›</text>
+        </view>
+        <view class="menu-row" @click="goMyOffers">
+          <view class="menu-left">
+            <text class="menu-dot"></text>
+            <text class="menu-text">发布记录</text>
+          </view>
+          <text class="arrow">›</text>
+        </view>
+      </view>
+
+      <view class="logout-btn" @click="logout">退出登录</view>
+      <text class="version">书递 · 校园二手书交易</text>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      userInfo: null,
+      avatarUrl: '',
+      uploading: false
+    };
+  },
+  onShow() {
+    const info = uni.getStorageSync('userInfo');
+    if (!info) {
+      uni.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => uni.navigateTo({ url: '/pages/login/login' }), 800);
+      return;
+    }
+    this.userInfo = info;
+    this.loadAvatar();
+  },
+  methods: {
+    loadAvatar() {
+      const avatar = this.userInfo && this.userInfo.avatar ? this.userInfo.avatar : '';
+      if (!avatar) {
+        this.avatarUrl = '';
+        return;
+      }
+      if (avatar.indexOf('http') === 0) {
+        this.avatarUrl = avatar;
+        return;
+      }
+      uniCloud.getTempFileURL({
+        fileList: [avatar],
+        success: (res) => {
+          if (res.fileList && res.fileList.length > 0) {
+            this.avatarUrl = res.fileList[0].tempFileURL || '';
+          } else {
+            this.avatarUrl = '';
+          }
+        },
+        fail: (err) => {
+          console.error('加载头像失败', err);
+          this.avatarUrl = '';
+        }
+      });
+    },
+    chooseAvatar() {
+      if (this.uploading || !this.userInfo) return;
+      uni.chooseImage({
+        count: 1,
+        sizeType: ['original'],
+        sourceType: ['album', 'camera'],
+        success: async (res) => {
+          let filePath = '';
+          let fileName = '';
+          if (res.tempFiles && res.tempFiles.length > 0) {
+            filePath = res.tempFiles[0].path;
+            fileName = res.tempFiles[0].name || '';
+          } else if (res.tempFilePaths && res.tempFilePaths.length > 0) {
+            filePath = res.tempFilePaths[0];
+          }
+          if (!filePath) {
+            uni.showToast({ title: '未获取到图片', icon: 'none' });
+            return;
+          }
+
+          let ext = 'jpg';
+          const nameForExt = fileName || filePath;
+          const dot = nameForExt.lastIndexOf('.');
+          if (dot > -1) {
+            const candidate = nameForExt.substring(dot + 1).toLowerCase();
+            if (candidate.length > 0 && candidate.length <= 5) {
+              ext = candidate;
+            }
+          }
+
+          this.uploading = true;
+          uni.showLoading({ title: '上传中...' });
+          try {
+            const cloudPath = 'avatars/' + Date.now() + '_' +
+              Math.random().toString(36).slice(2, 8) + '.' + ext;
+            const uploadRes = await uniCloud.uploadFile({ filePath, cloudPath });
+            if (!uploadRes || !uploadRes.fileID) {
+              throw new Error('上传返回异常');
+            }
+
+            const updateRes = await uniCloud.callFunction({
+              name: 'userServer',
+              data: {
+                action: 'update',
+                id: this.userInfo._id,
+                data: { avatar: uploadRes.fileID }
+              }
+            });
+            if (!updateRes.result || updateRes.result.code !== 0) {
+              throw new Error(updateRes.result && updateRes.result.msg ? updateRes.result.msg : '保存头像失败');
+            }
+
+            this.userInfo.avatar = uploadRes.fileID;
+            uni.setStorageSync('userInfo', this.userInfo);
+
+            let tempUrl = '';
+            try {
+              const urlRes = await uniCloud.getTempFileURL({ fileList: [uploadRes.fileID] });
+              if (urlRes.fileList && urlRes.fileList.length > 0) {
+                tempUrl = urlRes.fileList[0].tempFileURL || '';
+              }
+            } catch (e) {
+              console.error('转换新头像失败', e);
+            }
+            this.avatarUrl = tempUrl || filePath;
+
+            uni.hideLoading();
+            this.uploading = false;
+            uni.showToast({ title: '头像已更新' });
+          } catch (e) {
+            uni.hideLoading();
+            this.uploading = false;
+            console.error('上传头像失败', e);
+            uni.showToast({ title: '头像上传失败', icon: 'none' });
+          }
+        },
+        fail: (err) => {
+          if (err && err.errMsg && err.errMsg.indexOf('cancel') >= 0) return;
+          console.error('选择头像失败', err);
+          uni.showToast({ title: '选择头像失败', icon: 'none' });
+        }
+      });
+    },
+    goMyOffers() {
+      uni.navigateTo({ url: '/pages/myoffers/myoffers' });
+    },
+    goOrders() {
+      uni.navigateTo({ url: '/pages/orders/orders' });
+    },
+    goFavorites() {
+      uni.navigateTo({ url: '/pages/favorites/favorites' });
+    },
+    logout() {
+      uni.showModal({
+        title: '确认退出',
+        content: '确定要退出登录吗？',
+        success: (res) => {
+          if (res.confirm) {
+            uni.removeStorageSync('userInfo');
+            this.userInfo = null;
+            setTimeout(() => uni.navigateTo({ url: '/pages/login/login' }), 300);
+          }
+        }
+      });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  background: #F7F4EE;
+  padding: 32rpx 28rpx 60rpx;
+}
+
+.profile-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 38rpx 32rpx;
+  background: linear-gradient(145deg, #234E40 0%, #2F6B57 100%);
+  border-radius: 30rpx;
+  box-shadow: 0 16rpx 36rpx rgba(35, 78, 64, 0.18);
+}
+
+.avatar-wrap {
+  flex-shrink: 0;
+}
+
+.avatar-edit {
+  margin-top: 10rpx;
+  color: rgba(255, 249, 238, 0.72);
+  font-size: 21rpx;
+}
+
+.profile-info {
+  margin-left: 26rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.nickname {
+  color: #FFF9EE;
+  font-size: 36rpx;
+  font-weight: 700;
+}
+
+.profile-meta {
+  margin-top: 8rpx;
+  color: rgba(255, 249, 238, 0.68);
+  font-size: 22rpx;
+}
+
+.quick-grid {
+  margin-top: 22rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.quick-card {
+  width: 31%;
+  padding: 22rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+  display: flex;
+  flex-direction: column;
+}
+
+.quick-icon {
+  width: 54rpx;
+  height: 54rpx;
+  line-height: 54rpx;
+  text-align: center;
+  border-radius: 16rpx;
+  background: #EAF1EC;
+  color: #2F6B57;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.quick-label {
+  margin-top: 18rpx;
+  color: #1F2A24;
+  font-size: 27rpx;
+  font-weight: 600;
+}
+
+.quick-sub {
+  margin-top: 6rpx;
+  color: #A79C8C;
+  font-size: 21rpx;
+}
+
+.menu-card {
+  margin-top: 22rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.menu-row {
+  padding: 30rpx 28rpx;
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid #F1ECE3;
+}
+
+.menu-row:last-child {
+  border-bottom: none;
+}
+
+.menu-left {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.menu-dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #D97745;
+  margin-right: 16rpx;
+}
+
+.menu-text {
+  color: #3C463F;
+  font-size: 26rpx;
+}
+
+.arrow {
+  color: #C0B6A7;
+  font-size: 38rpx;
+  line-height: 38rpx;
+}
+
+.logout-btn {
+  height: 84rpx;
+  line-height: 84rpx;
+  margin-top: 30rpx;
+  text-align: center;
+  border-radius: 20rpx;
+  border: 1px solid #E5D8C9;
+  background: #FFFFFF;
+  color: #B96150;
+  font-size: 26rpx;
+}
+
+.version {
+  display: block;
+  margin-top: 34rpx;
+  text-align: center;
+  color: #B4A899;
+  font-size: 20rpx;
+  letter-spacing: 1rpx;
+}
+</style>

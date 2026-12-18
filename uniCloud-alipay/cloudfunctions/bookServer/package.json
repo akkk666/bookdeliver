@@ -1,0 +1,7 @@
+{
+  "name": "bookServer",
+  "dependencies": {},
+  "extensions": {
+    "uni-cloud-jql": {}
+  }
+}

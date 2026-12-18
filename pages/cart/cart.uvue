@@ -1,0 +1,484 @@
+<template>
+  <view class="page">
+    <view class="head">
+      <text class="head-title">购物车</text>
+      <text class="head-sub">共 {{ items.length }} 项 · 合计 ¥{{ total }}</text>
+    </view>
+
+    <view v-if="items.length > 0" class="cart-list">
+      <view
+        v-for="item in items"
+        :key="item.offer_id"
+        class="cart-card"
+        @click="goDetail(item.book_id)"
+      >
+        <image
+          v-if="item.cover"
+          :src="item.cover"
+          mode="aspectFill"
+          class="cart-cover"
+        />
+        <view v-else class="cart-cover cart-empty">
+          <text>书</text>
+        </view>
+
+        <view class="cart-main">
+          <text class="cart-title">{{ item.book_title }}</text>
+          <text class="cart-meta">{{ item.seller_name }} · {{ item.condition || '成色未填' }}</text>
+          <text v-if="item.available" class="cart-price">¥{{ item.price }}</text>
+          <text v-else class="cart-price muted">{{ item.reason || '暂不可购买' }}</text>
+        </view>
+
+        <view class="remove-btn" @click.stop="removeItem(item.offer_id)">
+          <text>移除</text>
+        </view>
+      </view>
+
+      <view v-if="hasUnavailable" class="note-card">
+        <text>标为“暂不可购买”的报价不计入合计，也不参与本次结算。</text>
+      </view>
+    </view>
+
+    <view v-else class="empty">
+      <text class="empty-title">购物车还是空的</text>
+      <text class="empty-sub">在书籍详情页，点某条报价旁的“加入购物车”</text>
+      <view class="empty-btn" @click="goHome">去逛逛</view>
+    </view>
+
+    <view v-if="items.length > 0" class="bottom-bar">
+      <view class="clear-btn" @click="clearCart">清空</view>
+      <view class="total-wrap">
+        <text class="total-label">合计</text>
+        <text class="total-price">¥{{ total }}</text>
+      </view>
+      <view class="checkout-btn" @click="checkout">去结算</view>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      userInfo: null,
+      items: [],
+      total: 0,
+      hasUnavailable: false,
+      submitting: false
+    };
+  },
+  onShow() {
+    const info = uni.getStorageSync('userInfo');
+    if (!info) {
+      uni.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => {
+        uni.navigateTo({ url: '/pages/login/login' });
+      }, 800);
+      return;
+    }
+    this.userInfo = info;
+    this.loadCart();
+  },
+  methods: {
+    loadCart() {
+      uni.showLoading({ title: '加载中...' });
+      uniCloud.callFunction({
+        name: 'cartServer',
+        data: {
+          action: 'list',
+          data: { user_id: this.userInfo._id }
+        },
+        success: async (res) => {
+          uni.hideLoading();
+          if (res.result && res.result.code === 0 && res.result.data) {
+            const data = res.result.data;
+            await this.resolveCovers(data.items);
+            this.items = data.items;
+            this.total = data.total;
+            let unavailable = false;
+            for (const item of this.items) {
+              if (!item.available) unavailable = true;
+            }
+            this.hasUnavailable = unavailable;
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '加载失败',
+              icon: 'none'
+            });
+          }
+        },
+        fail: (err) => {
+          uni.hideLoading();
+          console.error('加载购物车失败', err);
+          uni.showToast({ title: '加载失败', icon: 'none' });
+        }
+      });
+    },
+    async resolveCovers(items) {
+      const covers = [];
+      for (const item of items) {
+        if (item.cover) covers.push(item.cover);
+      }
+      if (covers.length === 0) return;
+      try {
+        const urlRes = await uniCloud.getTempFileURL({ fileList: covers });
+        const urlMap = {};
+        (urlRes.fileList || []).forEach((f: any) => {
+          if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL;
+        });
+        for (const item of items) {
+          if (item.cover && urlMap[item.cover]) item.cover = urlMap[item.cover];
+        }
+      } catch (e) {
+        console.error('转换封面失败', e);
+      }
+    },
+    removeItem(offerId: string) {
+      uniCloud.callFunction({
+        name: 'cartServer',
+        data: {
+          action: 'remove',
+          data: { user_id: this.userInfo._id, offer_id: offerId }
+        },
+        success: (res) => {
+          if (res.result && res.result.code === 0) {
+            this.loadCart();
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '移除失败',
+              icon: 'none'
+            });
+          }
+        },
+        fail: (err) => {
+          console.error('移除购物车失败', err);
+          uni.showToast({ title: '移除失败', icon: 'none' });
+        }
+      });
+    },
+    clearCart() {
+      uni.showModal({
+        title: '清空购物车',
+        content: '确定要清空购物车里的所有报价吗？',
+        success: (res) => {
+          if (!res.confirm) return;
+          uniCloud.callFunction({
+            name: 'cartServer',
+            data: {
+              action: 'clear',
+              data: { user_id: this.userInfo._id }
+            },
+            success: (r) => {
+              if (r.result && r.result.code === 0) {
+                this.items = [];
+                this.total = 0;
+                this.hasUnavailable = false;
+                uni.showToast({ title: '已清空', icon: 'none' });
+              } else {
+                uni.showToast({
+                  title: r.result && r.result.msg ? r.result.msg : '清空失败',
+                  icon: 'none'
+                });
+              }
+            },
+            fail: (err) => {
+              console.error('清空购物车失败', err);
+              uni.showToast({ title: '清空失败', icon: 'none' });
+            }
+          });
+        }
+      });
+    },
+    goDetail(id: string) {
+      uni.navigateTo({ url: '/pages/detail/detail?id=' + id });
+    },
+    goHome() {
+      uni.reLaunch({ url: '/pages/index/index' });
+    },
+    checkout() {
+      const availableIds = [];
+      for (const item of this.items) {
+        if (item.available) availableIds.push(item.offer_id);
+      }
+      if (availableIds.length === 0) {
+        uni.showToast({ title: '没有可结算的报价', icon: 'none' });
+        return;
+      }
+      if (this.submitting) return;
+      this.submitting = true;
+
+      uni.showLoading({ title: '创建订单...' });
+      uniCloud.callFunction({
+        name: 'orderServer',
+        data: {
+          action: 'createCart',
+          data: { buyer_id: this.userInfo._id, offer_ids: availableIds }
+        },
+        success: (res) => {
+          uni.hideLoading();
+          this.submitting = false;
+          if (!res.result || res.result.code !== 0) {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '下单失败',
+              icon: 'none'
+            });
+            return;
+          }
+          const data = res.result.data;
+          uni.showModal({
+            title: '订单已创建',
+            content: '共 ' + availableIds.length + ' 项，合计 ¥' + data.total + '。请在 20 分钟内完成支付。',
+            confirmText: '立即支付',
+            cancelText: '稍后支付',
+            success: (m) => {
+              if (m.confirm) {
+                this.payBatch(data.batch_id, data.total);
+              } else {
+                uni.navigateTo({ url: '/pages/orders/orders' });
+              }
+            }
+          });
+        },
+        fail: (err) => {
+          uni.hideLoading();
+          this.submitting = false;
+          console.error('创建购物车订单失败', err);
+          uni.showToast({ title: '下单失败', icon: 'none' });
+        }
+      });
+    },
+    payBatch(batchId: string, total: number) {
+      if (this.submitting) return;
+      this.submitting = true;
+      uni.showLoading({ title: '支付中...' });
+      uniCloud.callFunction({
+        name: 'orderServer',
+        data: {
+          action: 'payBatch',
+          data: { batch_id: batchId, buyer_id: this.userInfo._id }
+        },
+        success: (res) => {
+          uni.hideLoading();
+          this.submitting = false;
+          if (res.result && res.result.code === 0) {
+            uni.showToast({ title: '支付成功' });
+            setTimeout(() => {
+              uni.navigateTo({ url: '/pages/orders/orders' });
+            }, 800);
+          } else {
+            uni.showToast({
+              title: res.result && res.result.msg ? res.result.msg : '支付失败',
+              icon: 'none'
+            });
+            setTimeout(() => {
+              uni.navigateTo({ url: '/pages/orders/orders' });
+            }, 800);
+          }
+        },
+        fail: (err) => {
+          uni.hideLoading();
+          this.submitting = false;
+          console.error('支付失败', err);
+          uni.showToast({ title: '支付失败', icon: 'none' });
+          setTimeout(() => {
+            uni.navigateTo({ url: '/pages/orders/orders' });
+          }, 800);
+        }
+      });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 32rpx 28rpx 200rpx;
+  background: #F7F4EE;
+}
+
+.head {
+  padding: 6rpx 4rpx 26rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.head-title {
+  color: #1F2A24;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.head-sub {
+  margin-top: 8rpx;
+  color: #8F8679;
+  font-size: 23rpx;
+}
+
+.cart-card {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 20rpx;
+  margin-bottom: 18rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.cart-cover {
+  width: 112rpx;
+  height: 150rpx;
+  margin-right: 18rpx;
+  flex-shrink: 0;
+  border-radius: 14rpx;
+  background: #EFE9DE;
+}
+
+.cart-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #B7AB99;
+  font-size: 38rpx;
+  font-weight: 700;
+}
+
+.cart-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.cart-title {
+  color: #1F2A24;
+  font-size: 29rpx;
+  font-weight: 700;
+  line-height: 40rpx;
+}
+
+.cart-meta {
+  margin-top: 8rpx;
+  color: #8F8679;
+  font-size: 22rpx;
+}
+
+.cart-price {
+  margin-top: 16rpx;
+  color: #D97745;
+  font-size: 30rpx;
+  font-weight: 700;
+}
+
+.cart-price.muted {
+  color: #A79C8C;
+  font-size: 21rpx;
+  font-weight: 400;
+  line-height: 30rpx;
+}
+
+.remove-btn {
+  padding: 10rpx 22rpx;
+  margin-left: 12rpx;
+  flex-shrink: 0;
+  border: 1px solid #E5D8C9;
+  border-radius: 30rpx;
+  color: #B96150;
+  font-size: 21rpx;
+}
+
+.note-card {
+  margin-top: 4rpx;
+  padding: 18rpx 22rpx;
+  background: #FFF7E8;
+  border-radius: 18rpx;
+  color: #A58A63;
+  font-size: 21rpx;
+  line-height: 32rpx;
+}
+
+.bottom-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  padding: 20rpx 28rpx 24rpx;
+  background: #FFFDF8;
+  box-shadow: 0 -8rpx 26rpx rgba(54, 45, 35, 0.08);
+}
+
+.clear-btn {
+  padding: 12rpx 10rpx;
+  color: #8F8679;
+  font-size: 24rpx;
+}
+
+.total-wrap {
+  flex: 1;
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+  align-items: baseline;
+  margin-right: 18rpx;
+}
+
+.total-label {
+  margin-right: 8rpx;
+  color: #8F8679;
+  font-size: 23rpx;
+}
+
+.total-price {
+  color: #D97745;
+  font-size: 38rpx;
+  font-weight: 700;
+}
+
+.checkout-btn {
+  padding: 18rpx 40rpx;
+  border-radius: 36rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 27rpx;
+  font-weight: 600;
+  box-shadow: 0 10rpx 22rpx rgba(47, 107, 87, 0.2);
+}
+
+.empty {
+  margin-top: 50rpx;
+  padding: 70rpx 30rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  color: #2F3A33;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 12rpx;
+  color: #9A9185;
+  font-size: 23rpx;
+  line-height: 34rpx;
+  text-align: center;
+}
+
+.empty-btn {
+  margin-top: 30rpx;
+  padding: 16rpx 44rpx;
+  border-radius: 36rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 25rpx;
+  font-weight: 600;
+}
+</style>

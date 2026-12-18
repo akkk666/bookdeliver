@@ -1,0 +1,275 @@
+<template>
+  <view class="page">
+    <view class="brand-panel">
+      <view class="brand-row">
+        <view class="brand-icon-wrap">
+          <image
+            src="/static/app-icon/shudi-icon-512.png"
+            mode="aspectFill"
+            class="brand-icon"
+          />
+        </view>
+        <view class="brand-text">
+          <text class="logo">书递</text>
+          <text class="tagline">注册一个账号，开始整理你的书架</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="form-card">
+      <text class="form-title">创建账号</text>
+      <text class="form-sub">只需要一点基本信息</text>
+
+      <view class="field">
+        <text class="field-label">账号</text>
+        <input v-model="form.account" class="field-input" placeholder="手机号 / 学号" />
+      </view>
+      <view class="field">
+        <text class="field-label">密码</text>
+        <input v-model="form.password" class="field-input" type="password" placeholder="至少 6 位" />
+      </view>
+      <view class="field">
+        <text class="field-label">确认密码</text>
+        <input v-model="form.password2" class="field-input" type="password" placeholder="再输入一次密码" />
+      </view>
+      <view class="field">
+        <text class="field-label">昵称</text>
+        <input v-model="form.nickname" class="field-input" placeholder="别人看到的名字" />
+      </view>
+
+      <view class="field">
+        <text class="field-label">性别</text>
+        <view class="gender-options">
+          <text
+            v-for="g in genders"
+            :key="g"
+            class="gender-item"
+            :class="{ active: form.gender === g }"
+            @click="form.gender = g"
+          >{{ g }}</text>
+        </view>
+      </view>
+
+      <view class="primary-btn" @click="register">注册</view>
+      <view class="hint" @click="goLogin">
+        已有账号？<text class="hint-link">返回登录</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      genders: ['男', '女', '保密'],
+      form: {
+        account: '',
+        password: '',
+        password2: '',
+        nickname: '',
+        gender: '保密'
+      }
+    };
+  },
+  methods: {
+    register() {
+      const f = this.form;
+      if (!f.account || !f.password) {
+        uni.showToast({ title: '账号和密码必填', icon: 'none' });
+        return;
+      }
+      if (f.password.length < 6) {
+        uni.showToast({ title: '密码至少6位', icon: 'none' });
+        return;
+      }
+      if (f.password !== f.password2) {
+        uni.showToast({ title: '两次密码不一致', icon: 'none' });
+        return;
+      }
+      uniCloud.callFunction({
+        name: 'userServer',
+        data: {
+          action: 'register',
+          data: {
+            account: f.account,
+            password: f.password,
+            nickname: f.nickname || f.account,
+            gender: f.gender
+          }
+        },
+        success: (res) => {
+          if (res.result.code === 0) {
+            uni.showToast({ title: '注册成功，请登录' });
+            setTimeout(() => uni.navigateBack(), 800);
+          } else {
+            uni.showToast({ title: res.result.msg, icon: 'none' });
+          }
+        },
+        fail: (err) => {
+          console.error(err);
+          uni.showToast({ title: '调用失败', icon: 'none' });
+        }
+      });
+    },
+    goLogin() {
+      uni.navigateBack();
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  background: #F7F4EE;
+  padding-bottom: 60rpx;
+}
+
+.brand-panel {
+  height: 300rpx;
+  padding: 70rpx 48rpx 0;
+  background: linear-gradient(145deg, #234E40 0%, #2F6B57 100%);
+  border-radius: 0 0 52rpx 52rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.brand-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.brand-icon-wrap {
+  width: 100rpx;
+  height: 100rpx;
+  flex-shrink: 0;
+  margin-right: 20rpx;
+  border-radius: 50%;
+  overflow: hidden;
+  box-sizing: border-box;
+  border: 3rpx solid rgba(255, 249, 238, 0.86);
+  background: #2F6B57;
+  box-shadow: 0 8rpx 20rpx rgba(16, 36, 28, 0.24);
+}
+
+.brand-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: 50%;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.logo {
+  color: #FFF9EE;
+  font-size: 56rpx;
+  font-weight: 700;
+  letter-spacing: 5rpx;
+}
+
+.tagline {
+  margin-top: 14rpx;
+  color: rgba(255, 249, 238, 0.7);
+  font-size: 23rpx;
+}
+
+.form-card {
+  margin: -90rpx 36rpx 0;
+  padding: 38rpx 36rpx 30rpx;
+  background: #FFFFFF;
+  border-radius: 32rpx;
+  box-shadow: 0 18rpx 50rpx rgba(52, 43, 33, 0.1);
+}
+
+.form-title {
+  display: block;
+  color: #1F2A24;
+  font-size: 40rpx;
+  font-weight: 700;
+}
+
+.form-sub {
+  display: block;
+  margin-top: 8rpx;
+  margin-bottom: 10rpx;
+  color: #9A9185;
+  font-size: 23rpx;
+}
+
+.field {
+  margin-top: 20rpx;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 9rpx;
+  color: #4B554E;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.field-input {
+  height: 84rpx;
+  padding: 0 24rpx;
+  background: #F8F5EF;
+  border: 1px solid #EFE8DD;
+  border-radius: 18rpx;
+  color: #1F2A24;
+  font-size: 27rpx;
+}
+
+.gender-options {
+  display: flex;
+  flex-direction: row;
+}
+
+.gender-item {
+  padding: 13rpx 34rpx;
+  margin-right: 16rpx;
+  background: #F8F5EF;
+  border: 1px solid #EFE8DD;
+  border-radius: 30rpx;
+  color: #6F776F;
+  font-size: 24rpx;
+}
+
+.gender-item.active {
+  background: #EAF1EC;
+  border-color: #2F6B57;
+  color: #2F6B57;
+  font-weight: 600;
+}
+
+.primary-btn {
+  height: 90rpx;
+  line-height: 90rpx;
+  margin-top: 32rpx;
+  text-align: center;
+  border-radius: 20rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 29rpx;
+  font-weight: 600;
+  box-shadow: 0 12rpx 24rpx rgba(47, 107, 87, 0.2);
+}
+
+.hint {
+  margin-top: 24rpx;
+  text-align: center;
+  color: #9A9185;
+  font-size: 23rpx;
+}
+
+.hint-link {
+  color: #2F6B57;
+  font-weight: 600;
+  margin-left: 4rpx;
+}
+</style>

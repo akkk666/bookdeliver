@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+uni_modules/**/node_modules/
+
+# Build outputs and caches
+unpackage/
+dist/
+build/
+coverage/
+
+# Local IDE and OS files
+.hbuilderx/
+.idea/
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
+
+# Environment files and private keys
+.env
+.env.*
+*.pem
+*.p8
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Personal course documents (contains student information)
+course-report/

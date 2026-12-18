@@ -1,0 +1,500 @@
+<template>
+  <view class="page">
+    <view class="head">
+      <text class="head-title">我的订单</text>
+      <text class="head-sub">买到的和卖出的，都在这里</text>
+    </view>
+
+    <view class="tabs">
+      <view
+        class="tab"
+        :class="{ active: tab === 'buy' }"
+        @click="switchTab('buy')"
+      >我买到的</view>
+      <view
+        class="tab"
+        :class="{ active: tab === 'sell' }"
+        @click="switchTab('sell')"
+      >我卖出的</view>
+    </view>
+
+    <view class="order-list">
+      <view
+        v-for="order in orders"
+        :key="order._id"
+        class="order-card"
+        @click="goDetail(order._id)"
+      >
+        <view class="order-top">
+          <text class="book-title">{{ order.book_title }}</text>
+          <text class="status" :class="'status-' + order.status">{{ order.status }}</text>
+        </view>
+
+        <view class="price-row">
+          <text class="price">¥{{ order.price }}</text>
+          <text class="condition">{{ order.condition || '成色未填' }}</text>
+        </view>
+
+        <view class="person-row">
+          <text class="person-label">{{ tab === 'buy' ? '卖家' : '买家' }}</text>
+          <view class="person-info">
+            <user-avatar
+              :src="tab === 'buy' ? order.sellerAvatarUrl : order.buyerAvatarUrl"
+              :name="tab === 'buy' ? order.seller_name : order.buyer_name"
+              :size="44"
+            />
+            <text class="person-name">{{ tab === 'buy' ? order.seller_name : order.buyer_name }}</text>
+          </view>
+        </view>
+
+        <text class="order-time">{{ formatTime(order.create_date) }}</text>
+
+        <text
+          v-if="order.status === '待支付' && order.pay_deadline"
+          class="deadline"
+        >支付截止 {{ formatTime(order.pay_deadline) }} · {{ remainText(order) }}</text>
+        <text
+          v-else-if="order.status === '待确认' && order.confirm_deadline"
+          class="deadline"
+        >确认截止 {{ formatTime(order.confirm_deadline) }} · {{ remainText(order) }}</text>
+
+        <text v-if="order.refund_status === '已退款'" class="refund">
+          已退款 ¥{{ order.refund_amount }}
+        </text>
+        <text v-if="order.expired_reason" class="expire-reason">{{ order.expired_reason }}</text>
+
+        <view class="actions">
+          <view
+            v-if="tab === 'buy' && order.status === '待支付'"
+            class="mini-btn pay"
+            @click.stop="payOrder(order)"
+          >立即支付</view>
+          <view
+            v-if="tab === 'sell' && order.status === '待确认'"
+            class="mini-btn primary"
+            @click.stop="confirmOrder(order._id)"
+          >确认订单</view>
+          <view
+            v-if="tab === 'buy' && order.status === '已确认'"
+            class="mini-btn primary"
+            @click.stop="finishOrder(order._id)"
+          >确认收货</view>
+          <view
+            v-if="order.status === '待支付' || order.status === '待确认' || order.status === '已确认'"
+            class="mini-btn ghost"
+            @click.stop="cancelOrder(order._id)"
+          >取消</view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="orders.length === 0" class="empty">
+      <text class="empty-title">还没有订单</text>
+      <text class="empty-sub">去首页看看，也许有一本正等着你</text>
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      tab: 'buy',
+      orders: [],
+      userInfo: null,
+      now: Date.now(),
+      timer: 0,
+      updating: false
+    };
+  },
+  onShow() {
+    this.userInfo = uni.getStorageSync('userInfo');
+    if (!this.userInfo) {
+      uni.showToast({ title: '请先登录', icon: 'none' });
+      setTimeout(() => uni.navigateTo({ url: '/pages/login/login' }), 800);
+      return;
+    }
+    this.now = Date.now();
+    this.loadOrders();
+    this.startTimer();
+  },
+  onHide() {
+    this.stopTimer();
+  },
+  onUnload() {
+    this.stopTimer();
+  },
+  methods: {
+    startTimer() {
+      this.stopTimer();
+      this.timer = setInterval(() => {
+        this.now = Date.now();
+      }, 1000);
+    },
+    stopTimer() {
+      if (this.timer) {
+        clearInterval(this.timer);
+        this.timer = 0;
+      }
+    },
+    remainText(order: any): string {
+      let deadline = 0;
+      if (order.status === '待支付') {
+        deadline = order.pay_deadline || 0;
+      } else if (order.status === '待确认') {
+        deadline = order.confirm_deadline || 0;
+      } else {
+        return '';
+      }
+      if (!deadline) return '';
+      const diff = deadline - this.now;
+      if (diff <= 0) return '已超时';
+      const total = Math.floor(diff / 1000);
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      if (h > 0) return '剩余 ' + h + ' 小时 ' + m + ' 分钟';
+      return '剩余 ' + m + ' 分 ' + ('0' + s).slice(-2) + ' 秒';
+    },
+    goDetail(id: string) {
+      uni.navigateTo({ url: '/pages/orderdetail/orderdetail?id=' + id });
+    },
+    payOrder(order: any) {
+      uni.showModal({
+        title: '确认支付',
+        content: '确认支付《' + order.book_title + '》 ¥' + order.price + '？',
+        success: (res) => {
+          if (res.confirm) this.updateOrder('pay', order._id);
+        }
+      });
+    },
+    switchTab(t) {
+      this.tab = t;
+      this.loadOrders();
+    },
+    loadOrders() {
+      const action = this.tab === 'buy' ? 'myBuys' : 'mySells';
+      uniCloud.callFunction({
+        name: 'orderServer',
+        data: { action, data: { user_id: this.userInfo._id } },
+        success: async (res) => {
+          if (res.result && res.result.code === 0) {
+            const list = res.result.data || [];
+            const fileIds: string[] = [];
+            for (const o of list) {
+              if (o.seller_avatar && fileIds.indexOf(o.seller_avatar) < 0) fileIds.push(o.seller_avatar);
+              if (o.buyer_avatar && fileIds.indexOf(o.buyer_avatar) < 0) fileIds.push(o.buyer_avatar);
+            }
+            const urlMap: any = {};
+            if (fileIds.length > 0) {
+              try {
+                const urlRes = await uniCloud.getTempFileURL({ fileList: fileIds });
+                (urlRes.fileList || []).forEach((f: any) => {
+                  if (f.tempFileURL) urlMap[f.fileID] = f.tempFileURL;
+                });
+              } catch (e) {
+                console.error('转换订单头像失败', e);
+              }
+            }
+            list.forEach((o: any) => {
+              o.sellerAvatarUrl = o.seller_avatar && urlMap[o.seller_avatar] ? urlMap[o.seller_avatar] : '';
+              o.buyerAvatarUrl = o.buyer_avatar && urlMap[o.buyer_avatar] ? urlMap[o.buyer_avatar] : '';
+            });
+            this.orders = list;
+          }
+        }
+      });
+    },
+    formatTime(ts: any): string {
+      if (!ts) return '';
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const m = ('0' + (d.getMonth() + 1)).slice(-2);
+      const day = ('0' + d.getDate()).slice(-2);
+      const h = ('0' + d.getHours()).slice(-2);
+      const min = ('0' + d.getMinutes()).slice(-2);
+      return y + '-' + m + '-' + day + ' ' + h + ':' + min;
+    },
+    confirmOrder(id) {
+      this.updateOrder('confirm', id);
+    },
+    finishOrder(id) {
+      this.updateOrder('finish', id);
+    },
+    cancelOrder(id) {
+      uni.showModal({
+        title: '确认取消',
+        content: '确定要取消这个订单吗？已付款订单取消后会退款。',
+        success: (res) => {
+          if (res.confirm) this.updateOrder('cancel', id);
+        }
+      });
+    },
+    updateOrder(action, id) {
+      if (this.updating) return;
+      this.updating = true;
+      uniCloud.callFunction({
+        name: 'orderServer',
+        data: { action, id, data: { operator_id: this.userInfo._id } },
+        success: (res) => {
+          this.updating = false;
+          if (res.result.code === 0) {
+            uni.showToast({ title: res.result.msg || '操作成功' });
+            this.loadOrders();
+          } else {
+            uni.showToast({ title: res.result.msg, icon: 'none' });
+            this.loadOrders();
+          }
+        },
+        fail: (err) => {
+          this.updating = false;
+          console.error('订单操作失败', err);
+          uni.showToast({ title: '操作失败', icon: 'none' });
+        }
+      });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 32rpx 28rpx 60rpx;
+  background: #F7F4EE;
+}
+
+.head {
+  padding: 6rpx 4rpx 26rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.head-title {
+  color: #1F2A24;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.head-sub {
+  margin-top: 8rpx;
+  color: #8F8679;
+  font-size: 23rpx;
+}
+
+.tabs {
+  display: flex;
+  flex-direction: row;
+  padding: 8rpx;
+  background: #EDE7DD;
+  border-radius: 22rpx;
+}
+
+.tab {
+  flex: 1;
+  height: 72rpx;
+  line-height: 72rpx;
+  text-align: center;
+  border-radius: 16rpx;
+  color: #7C7468;
+  font-size: 25rpx;
+}
+
+.tab.active {
+  background: #FFFFFF;
+  color: #2F6B57;
+  font-weight: 600;
+  box-shadow: 0 6rpx 14rpx rgba(54, 45, 35, 0.06);
+}
+
+.order-list {
+  margin-top: 22rpx;
+}
+
+.order-card {
+  padding: 26rpx;
+  margin-bottom: 18rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  box-shadow: 0 10rpx 26rpx rgba(54, 45, 35, 0.05);
+}
+
+.order-top {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.book-title {
+  flex: 1;
+  color: #1F2A24;
+  font-size: 30rpx;
+  font-weight: 700;
+  margin-right: 18rpx;
+}
+
+.status {
+  padding: 6rpx 16rpx;
+  border-radius: 20rpx;
+  font-size: 21rpx;
+  background: #F3EEE5;
+  color: #8D7C67;
+}
+
+.status-待支付 {
+  background: #FFF0E6;
+  color: #C26A3F;
+}
+
+.status-待确认 {
+  background: #FFF2DF;
+  color: #B5762C;
+}
+
+.status-已确认 {
+  background: #E8F1EC;
+  color: #2F6B57;
+}
+
+.status-已完成 {
+  background: #EDF4E8;
+  color: #4E7C3A;
+}
+
+.status-已取消 {
+  background: #F1EFEB;
+  color: #9A9185;
+}
+
+.status-已失效 {
+  background: #F1EFEB;
+  color: #9A9185;
+}
+
+.price-row {
+  margin-top: 16rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: baseline;
+}
+
+.price {
+  color: #D97745;
+  font-size: 34rpx;
+  font-weight: 700;
+}
+
+.condition {
+  margin-left: 14rpx;
+  color: #9A9185;
+  font-size: 22rpx;
+}
+
+.person-row {
+  margin-top: 14rpx;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.person-label {
+  color: #9A9185;
+  font-size: 23rpx;
+  margin-right: 12rpx;
+}
+
+.person-info {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+}
+
+.person-name {
+  margin-left: 10rpx;
+  color: #4B554E;
+  font-size: 23rpx;
+}
+
+.order-time {
+  display: block;
+  margin-top: 14rpx;
+  color: #B0A596;
+  font-size: 21rpx;
+}
+
+.deadline {
+  display: block;
+  margin-top: 8rpx;
+  color: #C26A3F;
+  font-size: 21rpx;
+}
+
+.refund {
+  display: block;
+  margin-top: 8rpx;
+  color: #2F6B57;
+  font-size: 21rpx;
+  font-weight: 600;
+}
+
+.expire-reason {
+  display: block;
+  margin-top: 8rpx;
+  color: #B0A596;
+  font-size: 20rpx;
+}
+
+.actions {
+  margin-top: 18rpx;
+  padding-top: 18rpx;
+  border-top: 1px solid #F0EBE2;
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-end;
+}
+
+.mini-btn {
+  padding: 12rpx 28rpx;
+  margin-left: 14rpx;
+  border-radius: 32rpx;
+  font-size: 23rpx;
+}
+
+.mini-btn.primary {
+  background: #2F6B57;
+  color: #FFFDF8;
+}
+
+.mini-btn.pay {
+  background: #D97745;
+  color: #FFFDF8;
+}
+
+.mini-btn.ghost {
+  border: 1px solid #DDD4C7;
+  color: #7C7468;
+}
+
+.empty {
+  margin-top: 40rpx;
+  padding: 70rpx 30rpx;
+  background: #FFFFFF;
+  border-radius: 24rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.empty-title {
+  color: #2F3A33;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.empty-sub {
+  margin-top: 12rpx;
+  color: #9A9185;
+  font-size: 23rpx;
+}
+</style>

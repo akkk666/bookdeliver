@@ -1,0 +1,467 @@
+<template>
+  <view class="page">
+    <view class="head">
+      <text class="head-title">发布二手书</text>
+      <text class="head-sub">把书架里闲置的那本，交给需要它的同学</text>
+    </view>
+
+    <view class="form-card">
+      <view class="field">
+        <text class="field-label">书名 <text class="required">*</text></text>
+        <input v-model="form.title" class="field-input" placeholder="例如：高等数学 第七版" />
+      </view>
+      <view class="field">
+        <text class="field-label">作者</text>
+        <input v-model="form.author" class="field-input" placeholder="作者或编者" />
+      </view>
+      <view class="field">
+        <text class="field-label">ISBN</text>
+        <input v-model="form.isbn" class="field-input" type="number" placeholder="书背面的 ISBN，可不填" />
+      </view>
+      <view class="field-row">
+        <view class="field half">
+          <text class="field-label">售价 <text class="required">*</text></text>
+          <input v-model="form.price" class="field-input" type="number" placeholder="￥" />
+        </view>
+        <view class="field half">
+          <text class="field-label">成色</text>
+          <input v-model="form.condition" class="field-input" placeholder="如：九成新" />
+        </view>
+      </view>
+      <view class="field">
+        <text class="field-label">描述</text>
+        <textarea
+          v-model="form.description"
+          class="field-textarea"
+          maxlength="200"
+          placeholder="有没有笔记、划线，或者想补充的说明"
+        />
+      </view>
+
+      <view class="field">
+        <text class="field-label">封面</text>
+        <view v-if="!coverPreview" class="cover-empty" @click="chooseCover">
+          <text class="cover-plus">＋</text>
+          <text class="cover-tip">上传一张封面</text>
+        </view>
+        <view v-else class="cover-preview">
+          <image
+            :src="coverPreview"
+            mode="aspectFill"
+            class="cover-img"
+            @click.stop="previewCover(coverPreview)"
+          />
+          <view class="cover-actions">
+            <text class="cover-action" @click.stop="chooseCover">更换</text>
+            <text class="cover-action danger" @click.stop="removeCover">删除</text>
+          </view>
+        </view>
+        <text class="cover-hint">建议上传清晰原图（至少 800×1000），网页上的大图预览会放大显示。</text>
+      </view>
+    </view>
+
+    <view class="submit-btn" @click="submit">发布到书架</view>
+    <text class="bottom-tip">发布后可以在“我的发布”里下架或重新上架</text>
+
+    <view v-if="showPreview" class="preview-mask" @click="closePreview">
+      <image :src="previewUrl" mode="aspectFit" class="preview-window-img" @click.stop />
+    </view>
+  </view>
+</template>
+
+<script>
+export default {
+  data() {
+    return {
+      form: {
+        title: '',
+        author: '',
+        isbn: '',
+        price: '',
+        condition: '',
+        description: ''
+      },
+      coverFileID: '',
+      coverPreview: '',
+      showPreview: false,
+      previewUrl: ''
+    };
+  },
+  methods: {
+    submit() {
+      if (!this.form.title || !this.form.price) {
+        uni.showToast({ title: '书名和售价必填', icon: 'none' });
+        return;
+      }
+
+      const userInfo = uni.getStorageSync('userInfo');
+      if (!userInfo) {
+        uni.showToast({ title: '请先登录', icon: 'none' });
+        setTimeout(() => {
+          uni.navigateTo({ url: '/pages/login/login' });
+        }, 800);
+        return;
+      }
+
+      uni.showLoading({ title: '发布中...' });
+
+      uniCloud.callFunction({
+        name: 'bookServer',
+        data: {
+          action: 'findOrCreate',
+          data: {
+            title: this.form.title,
+            author: this.form.author,
+            isbn: Number(this.form.isbn) || 0
+          }
+        },
+        success: (res1) => {
+          if (!res1.result || res1.result.code !== 0) {
+            uni.hideLoading();
+            uni.showToast({ title: res1.result ? res1.result.msg : '云函数无返回', icon: 'none' });
+            return;
+          }
+
+          const bookData = res1.result.data;
+          if (!bookData || !bookData.book_id) {
+            uni.hideLoading();
+            uni.showToast({ title: '书目创建失败', icon: 'none' });
+            return;
+          }
+
+          const bookId = bookData.book_id;
+          uniCloud.callFunction({
+            name: 'offerServer',
+            data: {
+              action: 'publish',
+              data: {
+                book_id: bookId,
+                seller_id: userInfo._id,
+                seller_name: userInfo.nickname || userInfo.account || '匿名用户',
+                price: Number(this.form.price),
+                condition: this.form.condition,
+                description: this.form.description,
+                cover: this.coverFileID
+              }
+            },
+            success: (res2) => {
+              uni.hideLoading();
+              if (res2.result.code === 0) {
+                uni.showToast({ title: '发布成功' });
+                setTimeout(() => uni.navigateBack(), 800);
+              } else {
+                uni.showToast({ title: res2.result.msg, icon: 'none' });
+              }
+            },
+            fail: (err) => {
+              console.error(err);
+              uni.hideLoading();
+              uni.showToast({ title: '发布失败', icon: 'none' });
+            }
+          });
+        },
+        fail: (err) => {
+          uni.hideLoading();
+          console.error(err);
+          uni.showToast({ title: '发布失败', icon: 'none' });
+        }
+      });
+    },
+
+    removeCover() {
+      this.coverFileID = '';
+      this.coverPreview = '';
+    },
+
+    previewCover(url: string) {
+      if (!url) return;
+      this.previewUrl = url;
+      this.showPreview = true;
+    },
+    closePreview() {
+      this.showPreview = false;
+      this.previewUrl = '';
+    },
+
+    chooseCover() {
+      uni.chooseFile({
+        count: 1,
+        type: 'image',
+        success: async (res) => {
+          let filePath = '';
+          let fileName = '';
+          if (res.tempFiles && res.tempFiles.length > 0) {
+            filePath = res.tempFiles[0].path;
+            fileName = res.tempFiles[0].name || '';
+          } else if (res.tempFilePaths && res.tempFilePaths.length > 0) {
+            filePath = res.tempFilePaths[0];
+          }
+
+          if (!filePath) {
+            uni.showToast({ title: '未获取到图片', icon: 'none' });
+            return;
+          }
+
+          // 保留原始图片后缀，避免 png/heic 一律按 jpg 存储
+          let ext = 'jpg';
+          const nameForExt = fileName || filePath;
+          const dot = nameForExt.lastIndexOf('.');
+          if (dot > -1) {
+            const candidate = nameForExt.substring(dot + 1).toLowerCase();
+            if (candidate.length > 0 && candidate.length <= 5) {
+              ext = candidate;
+            }
+          }
+
+          const doUpload = async () => {
+            uni.showLoading({ title: '上传中...' });
+            try {
+              const cloudPath = 'covers/' + Date.now() + '_' +
+                Math.random().toString(36).slice(2, 8) + '.' + ext;
+              const uploadRes = await uniCloud.uploadFile({ filePath, cloudPath });
+
+              if (!uploadRes || !uploadRes.fileID) {
+                uni.hideLoading();
+                uni.showToast({ title: '上传返回异常', icon: 'none' });
+                return;
+              }
+
+              this.coverFileID = uploadRes.fileID;
+              const urlRes = await uniCloud.getTempFileURL({
+                fileList: [uploadRes.fileID]
+              });
+              if (urlRes.fileList && urlRes.fileList.length > 0) {
+                this.coverPreview = urlRes.fileList[0].tempFileURL;
+              }
+
+              uni.hideLoading();
+              uni.showToast({ title: '上传成功' });
+            } catch (e) {
+              uni.hideLoading();
+              console.error('上传失败：', e);
+              uni.showToast({ title: '上传失败', icon: 'none' });
+            }
+          };
+
+          // 低分辨率封面在网页里放大预览会发糊，选图后先提醒。
+          uni.getImageInfo({
+            src: filePath,
+            success: (info) => {
+              if (info.width < 800 || info.height < 1000) {
+                uni.showModal({
+                  title: '封面清晰度偏低',
+                  content: '这张图片只有 ' + info.width + '×' + info.height + '，在网页上放大预览会比较模糊。建议换一张至少 800×1000 的清晰原图，仍要上传吗？',
+                  confirmText: '继续上传',
+                  cancelText: '重新选择',
+                  success: (m) => {
+                    if (m.confirm) doUpload();
+                  }
+                });
+              } else {
+                doUpload();
+              }
+            },
+            fail: () => {
+              doUpload();
+            }
+          });
+        },
+        fail: (err) => {
+          console.error('选图失败：', err);
+          uni.showToast({ title: '选图失败', icon: 'none' });
+        }
+      });
+    }
+  }
+};
+</script>
+
+<style>
+.page {
+  min-height: 100vh;
+  padding: 34rpx 30rpx 60rpx;
+  background: #F7F4EE;
+}
+
+.head {
+  padding: 12rpx 6rpx 28rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.head-title {
+  color: #1F2A24;
+  font-size: 44rpx;
+  font-weight: 700;
+}
+
+.head-sub {
+  margin-top: 10rpx;
+  color: #8F8679;
+  font-size: 23rpx;
+  line-height: 36rpx;
+}
+
+.form-card {
+  padding: 32rpx 28rpx 24rpx;
+  background: #FFFFFF;
+  border-radius: 28rpx;
+  box-shadow: 0 14rpx 34rpx rgba(54, 45, 35, 0.06);
+}
+
+.field {
+  margin-bottom: 24rpx;
+}
+
+.field-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+}
+
+.field.half {
+  width: 48%;
+}
+
+.field-label {
+  display: block;
+  margin-bottom: 10rpx;
+  color: #4B554E;
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.required {
+  color: #D97745;
+}
+
+.field-input {
+  height: 84rpx;
+  padding: 0 22rpx;
+  background: #F8F5EF;
+  border: 1px solid #EFE8DD;
+  border-radius: 18rpx;
+  color: #1F2A24;
+  font-size: 26rpx;
+}
+
+.field-textarea {
+  width: 100%;
+  min-height: 150rpx;
+  padding: 20rpx 22rpx;
+  box-sizing: border-box;
+  background: #F8F5EF;
+  border: 1px solid #EFE8DD;
+  border-radius: 18rpx;
+  color: #1F2A24;
+  font-size: 26rpx;
+  line-height: 38rpx;
+}
+
+.cover-empty {
+  width: 190rpx;
+  height: 240rpx;
+  border: 2rpx dashed #D9D0C3;
+  border-radius: 18rpx;
+  background: #FBF8F2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.cover-plus {
+  color: #B6AA98;
+  font-size: 46rpx;
+  line-height: 50rpx;
+}
+
+.cover-tip {
+  margin-top: 8rpx;
+  color: #A79C8C;
+  font-size: 21rpx;
+}
+
+.cover-hint {
+  display: block;
+  margin-top: 12rpx;
+  color: #A79C8C;
+  font-size: 21rpx;
+  line-height: 32rpx;
+}
+
+.cover-preview {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+}
+
+.cover-img {
+  width: 190rpx;
+  height: 240rpx;
+  border-radius: 18rpx;
+  background: #EFE9DE;
+}
+
+.cover-actions {
+  margin-left: 22rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.cover-action {
+  padding: 12rpx 26rpx;
+  margin-bottom: 12rpx;
+  border: 1px solid #D9D0C3;
+  border-radius: 30rpx;
+  color: #5E685F;
+  font-size: 22rpx;
+}
+
+.cover-action.danger {
+  color: #C25E4A;
+  border-color: #E6C3BA;
+}
+
+.submit-btn {
+  height: 92rpx;
+  line-height: 92rpx;
+  margin-top: 30rpx;
+  text-align: center;
+  border-radius: 22rpx;
+  background: #2F6B57;
+  color: #FFFDF8;
+  font-size: 29rpx;
+  font-weight: 600;
+  box-shadow: 0 12rpx 24rpx rgba(47, 107, 87, 0.18);
+}
+
+.bottom-tip {
+  display: block;
+  margin-top: 20rpx;
+  text-align: center;
+  color: #A79C8C;
+  font-size: 21rpx;
+}
+
+.preview-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(24, 28, 25, 0.76);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9999;
+}
+
+.preview-window-img {
+  width: 80vw;
+  height: 80vw;
+  max-height: 70vh;
+  border-radius: 20rpx;
+  background: #FFFFFF;
+}
+</style>

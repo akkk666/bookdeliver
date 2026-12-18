@@ -432,6 +432,7 @@ exports.main = async (event, context) => {
       for (const offer of items) {
         total += Number(offer.price || 0);
       }
+      total = Math.round(total * 100) / 100;
 
       const now = Date.now();
       const payDeadline = now + PAY_LIMIT;
@@ -577,6 +578,7 @@ exports.main = async (event, context) => {
 
       if (paidCount === 0) return { code: 1, msg: '没有可支付的订单' };
 
+      paidTotal = Math.round(paidTotal * 100) / 100;
       await markBatchMessageRead(buyerId, batchId);
       return {
         code: 0,

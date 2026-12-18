@@ -12,7 +12,7 @@
     "book_id": { "bsonType": "string", "index": true },
     "seller_id": { "bsonType": "string", "index": true },
     "seller_name": { "bsonType": "string" },
-    "price": { "bsonType": "int" },
+    "price": { "bsonType": "double" },
     "condition": { "bsonType": "string" },
     "description": { "bsonType": "string" },
     "status": { "bsonType": "string" },

@@ -28,6 +28,12 @@
 
         <view class="actions">
           <view
+            class="mini-btn"
+            :class="offer.status === '已下架' ? 'primary' : 'disabled'"
+            @click.stop="editOffer(offer)"
+          >修改</view>
+
+          <view
             v-if="offer.status === '在售'"
             class="mini-btn ghost"
             @click.stop="offShelf(offer._id)"
@@ -102,6 +108,16 @@ export default {
     },
     goBookDetail(id) {
       uni.navigateTo({ url: '/pages/detail/detail?id=' + id });
+    },
+    editOffer(offer) {
+      if (offer.status !== '已下架') {
+        let msg = '请先下架后再修改';
+        if (offer.status === '已售') msg = '已售出的报价不能修改';
+        if (offer.status === '交易中') msg = '交易中的报价不能修改';
+        uni.showToast({ title: msg, icon: 'none' });
+        return;
+      }
+      uni.navigateTo({ url: '/pages/edit/edit?id=' + offer._id });
     },
     offShelf(id) {
       uni.showModal({
@@ -267,6 +283,11 @@ export default {
 .mini-btn.ghost {
   border: 1px solid #DDD4C7;
   color: #7C7468;
+}
+
+.mini-btn.disabled {
+  background: #F1EFEB;
+  color: #B6AC9D;
 }
 
 .tip {

@@ -39,7 +39,7 @@
       </view>
 
       <view class="field">
-        <text class="field-label">封面</text>
+        <text class="field-label">封面<text class="required">*</text></text>
         <view v-if="!coverPreview" class="cover-empty" @click="chooseCover">
           <text class="cover-plus">＋</text>
           <text class="cover-tip">上传一张封面</text>
@@ -61,7 +61,7 @@
     </view>
 
     <view class="submit-btn" @click="submit">发布到书架</view>
-    <text class="bottom-tip">发布后可以在“我的发布”里下架或重新上架</text>
+    <text class="bottom-tip">发布后可在“我的发布”下架，修改价格和描述后再重新上架</text>
 
     <view v-if="showPreview" class="preview-mask" @click="closePreview">
       <image :src="previewUrl" mode="aspectFit" class="preview-window-img" @click.stop />
@@ -91,6 +91,17 @@ export default {
     submit() {
       if (!this.form.title || !this.form.price) {
         uni.showToast({ title: '书名和售价必填', icon: 'none' });
+        return;
+      }
+	  if (!this.coverFileID) {
+	    uni.showToast({ title: '请上传书籍封面', icon: 'none' });
+	    return;
+	  }
+
+      const rawPrice = Number(this.form.price);
+      const price = Math.round(rawPrice * 100) / 100;
+      if (isNaN(rawPrice) || rawPrice <= 0 || Math.abs(rawPrice - price) > 0.000001) {
+        uni.showToast({ title: '请输入正确的售价（最多两位小数）', icon: 'none' });
         return;
       }
 
@@ -138,7 +149,7 @@ export default {
                 book_id: bookId,
                 seller_id: userInfo._id,
                 seller_name: userInfo.nickname || userInfo.account || '匿名用户',
-                price: Number(this.form.price),
+                price,
                 condition: this.form.condition,
                 description: this.form.description,
                 cover: this.coverFileID

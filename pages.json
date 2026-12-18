@@ -33,7 +33,7 @@
 		{
 			"path": "pages/edit/edit",
 			"style": {
-				"navigationBarTitleText": "编辑书籍"
+				"navigationBarTitleText": "修改发布"
 			}
 		},
 		{

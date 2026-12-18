@@ -181,7 +181,7 @@ exports.main = async (event, context) => {
         });
       }
 
-      return { code: 0, data: { items: items, total: total } };
+      return { code: 0, data: { items: items, total: Math.round(total * 100) / 100 } };
     }
 
     default:

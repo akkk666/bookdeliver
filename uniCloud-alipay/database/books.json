@@ -16,7 +16,7 @@
 		"isbn":{"bsonType":"long"},
 		"author": { "bsonType": "string" ,"index":true},
 		"category":{"bsonType":"string","index":true},
-		"min_price":{"bsonType":"int","index":true},
+		"min_price":{"bsonType":"double","index":true},
 		"offer_count":{"bsonType":"int"},
 		"create_date": { "bsonType": "timestamp" ,"index":true},
 		"cover": { "bsonType": "string" }

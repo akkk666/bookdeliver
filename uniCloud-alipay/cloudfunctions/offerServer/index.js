@@ -130,13 +130,22 @@ exports.main = async (event, context) => {
 
   switch (action) {
     case 'publish': {
+      const rawPrice = Number(payload.price);
+      if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
+        return { code: 1, msg: '请输入正确的价格' };
+      }
+      const price = Math.round(rawPrice * 100) / 100;
+      if (Math.abs(rawPrice - price) > 1e-6) {
+        return { code: 1, msg: '价格最多保留两位小数' };
+      }
+
       const now = Date.now();
       const oldBook = (await bookCollection.doc(payload.book_id).get()).data[0] || {};
       await offerCollection.add({
         book_id: payload.book_id,
         seller_id: payload.seller_id,
         seller_name: payload.seller_name,
-        price: payload.price,
+        price,
         condition: payload.condition,
         description: payload.description,
         cover: payload.cover || '',
@@ -200,6 +209,57 @@ exports.main = async (event, context) => {
         book_title: bookMap[o.book_id] ? bookMap[o.book_id].title : '未知书名'
       }));
       return { code: 0, data: result };
+    }
+
+    case 'update': {
+      if (!id) return { code: 1, msg: '缺少报价参数' };
+      if (!payload.operator_id) return { code: 1, msg: '请先登录' };
+
+      const offer = (await offerCollection.doc(id).get()).data[0];
+      if (!offer) return { code: 1, msg: '报价不存在' };
+      if (offer.seller_id !== payload.operator_id) return { code: 1, msg: '无权操作' };
+      if (offer.status !== '已下架') return { code: 1, msg: '请先下架后再修改' };
+
+      const rawPrice = Number(payload.price);
+      if (!Number.isFinite(rawPrice) || rawPrice <= 0) {
+        return { code: 1, msg: '请输入正确的价格' };
+      }
+      const price = Math.round(rawPrice * 100) / 100;
+      if (Math.abs(rawPrice - price) > 1e-6) {
+        return { code: 1, msg: '价格最多保留两位小数' };
+      }
+
+      const condition = typeof payload.condition === 'string' ? payload.condition.trim() : '';
+      const description = typeof payload.description === 'string' ? payload.description.trim() : '';
+      if (condition.length > 30) return { code: 1, msg: '成色不能超过30个字' };
+      if (description.length > 200) return { code: 1, msg: '描述不能超过200个字' };
+
+      let cover = offer.cover || '';
+      if (payload.cover !== undefined) {
+        if (typeof payload.cover !== 'string' || !payload.cover.trim()) {
+          return { code: 1, msg: '请上传书籍封面' };
+        }
+        cover = payload.cover.trim();
+      } else if (!cover) {
+        return { code: 1, msg: '请上传书籍封面' };
+      }
+
+      // 条件更新：若期间被重新上架，则不允许继续修改。
+      const updateRes = await offerCollection.where({
+        _id: id,
+        seller_id: payload.operator_id,
+        status: '已下架'
+      }).update({
+        price,
+        condition,
+        description,
+        cover,
+        update_date: Date.now()
+      });
+      if (!updateRes || updateRes.updated === 0) {
+        return { code: 1, msg: '报价状态已变化，请刷新后重试' };
+      }
+      return { code: 0, msg: '修改成功，请重新上架' };
     }
 
     case 'offShelf': {
